@@ -131,11 +131,22 @@ bitabu query "MATCH (t:Task)-[:COMPLETED_IN]->(c:Commit) RETURN t.key, c.subject
 Every warning comes with evidence: *"stopped being true in this commit"*, never *"the model thinks…"*. Whether the
 text is really wrong is for the agent to read and for you to approve.
 
-**Fewer tokens.** To know what applies to a file, an agent today reads the instruction files plus every doc that
-mentions the file. On the sample repository, for its five most changed code files, that is about 83,000 tokens per
-file; `context_for` answers in about 2,000 — roughly 42 times less (characters ÷ 4, measured on 2026-12-01 at commit
-`a1ed652`; see [`docs/measurements/`](docs/measurements/)). When a chat starts, the session-start hook adds a short
-`since_last_sync` summary instead of having it re-read the project's long files.
+**Measured with real agents.** The same question ("what applies to this file before I change it, and what stopped
+being true?") was asked in two fresh Claude Code chats on two identical copies of the sample repository, one with
+BitaBu and one without, and read from the app's usage meter (2026-12-01, commit `a1ed652`):
+
+| | Without BitaBu | With BitaBu |
+|---|---:|---:|
+| Messages and tool results (tokens) | 42,716 | 36,503 (−15%) |
+| Whole context (tokens) | 97,009 | 91,107 (−6%) |
+| Turns / tool calls | 12 / 10 | 8 / 6 |
+
+Both found the task, its requirements, the commit that made the spec untrue and the stale design section; BitaBu
+went there directly, in a third fewer turns. Most of the context is fixed (system prompt, tools) and the agent still
+reads the code to verify, so the saving is real but modest. `bitabu measure` gives a per-file upper bound (everything
+an agent could read about a file against `context_for`: about 83,000 vs 2,000 tokens on the five most changed files,
+characters ÷ 4; see [`docs/measurements/`](docs/measurements/)). When a chat starts, the session-start hook adds a
+short `since_last_sync` summary.
 
 ## Any agent
 
