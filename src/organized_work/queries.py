@@ -52,8 +52,11 @@ WITH s, t, r, done, collect({key: req.key, text: coalesce(req.title, '') + ' ' +
 OPTIONAL MATCH (f2:File {path: $path})<-[:TOUCHED]-(later:Commit)
 WHERE done IS NOT NULL AND later.authored_at > done.authored_at
   AND NOT EXISTS { MATCH (later)-[:TOUCHED]->(:File {path: s.path + '/tasks.md'}) }
+WITH t, r, done, reqs, later ORDER BY later.authored_at
+WITH t, r, done, reqs, [x IN collect({sha: later.sha, date: toString(later.authored_at), subject: later.subject})
+                         WHERE x.sha IS NOT NULL] AS changes
 RETURN t.key AS task, t.title AS title, t.done AS done, r.via_mention AS mentioned,
-       done.sha AS done_sha, count(later) AS changed_since, reqs
+       done.sha AS done_sha, size(changes) AS changed_since, changes, reqs
 ORDER BY mentioned DESC, changed_since DESC, task
 LIMIT $limit
 """
@@ -127,29 +130,46 @@ def _natural(key: str):
 
 
 # --------------------------------------------------------------------------- text
+# Text answers use repo-relative paths, the form agents pass in and edit; the graph keeps
+# git-to-graph's "<checkout>/<path>" form internally.
+NOTE = "Paths are relative to the repository root."
+
+
+def rel(path: str) -> str:
+    return path.split("/", 1)[1] if "/" in (path or "") else path
+
+
 def _short(text: str, n: int = 110) -> str:
     text = " ".join((text or "").split())
-    return text if len(text) <= n else text[: n - 1] + "…"
+    if len(text) <= n:
+        return text
+    cut = text[: n - 1].rsplit(" ", 1)[0]
+    return cut + " …"
+
+
+def _commit(c: dict, n: int = 70) -> str:
+    return f"{c['sha'][:7]} {c['date'][:10]} \"{_short(c['subject'], n)}\""
 
 
 def format_stale_tasks(rows: list[dict], limit: int = 20) -> str:
     if not rows:
         return "No done task has code that changed after it was ticked."
-    out = [f"{len(rows)} done tasks whose code changed after they were ticked."]
-    causes = by_cause(rows)
+    out = [f"{len(rows)} done tasks whose code changed after they were ticked. {NOTE}"]
     out.append("\nCommits that left the most tasks unreviewed:")
-    for c in causes[:5]:
-        out.append(f"- {c['sha'][:7]} {c['date'][:10]} \"{_short(c['subject'], 70)}\": {len(c['tasks'])} tasks")
+    for c in by_cause(rows)[:5]:
+        out.append(f"- {_commit(c)}: {len(c['tasks'])} tasks")
     out.append("\nTasks:")
     for r in rows[:limit]:
         reqs = sorted(r["requirements"], key=_natural)
         out.append(f"\n- {r['task']} — {_short(r['title'], 80)}")
         out.append(f"  done in {r['done_in']['sha'][:7]} ({r['done_in']['date'][:10]})"
-                   + (f"; covers {', '.join(reqs[:6])}" if reqs else ""))
+                   + (f"; covers {', '.join(reqs)}" if reqs else ""))
         for f in r["files"][:3]:
             c = f["changes"][-1]
-            more = f" (+{len(f['changes']) - 1} more)" if len(f["changes"]) > 1 else ""
-            out.append(f"  {f['file']}: changed in {c['sha'][:7]} {c['date'][:10]} \"{_short(c['subject'], 70)}\"{more}")
+            more = f" (+{len(f['changes']) - 1} earlier)" if len(f["changes"]) > 1 else ""
+            out.append(f"  {rel(f['file'])}: changed in {_commit(c)}{more}")
+        if len(r["files"]) > 3:
+            out.append(f"  … {len(r['files']) - 3} more files")
     if len(rows) > limit:
         out.append(f"\n… and {len(rows) - limit} more.")
     return "\n".join(out)
@@ -158,13 +178,12 @@ def format_stale_tasks(rows: list[dict], limit: int = 20) -> str:
 def format_stale_docs(rows: list[dict], limit: int = 15) -> str:
     if not rows:
         return "No doc mentions a file that changed after the doc."
-    out = [f"{len(rows)} docs mention files that changed after the doc was last edited:"]
+    out = [f"{len(rows)} docs mention files that changed after the doc was last edited. {NOTE}"]
     for r in rows[:limit]:
-        out.append(f"\n- {r['doc']} ({r['kind']}), last edited {r['last_changed']['sha'][:7]} "
+        out.append(f"\n- {rel(r['doc'])} ({r['kind']}), last edited {r['last_changed']['sha'][:7]} "
                    f"{r['last_changed']['date'][:10]}; {r['weight']} later changes")
         for f in r["files"][:3]:
-            c = f["changes"][-1]
-            out.append(f"  {f['file']}: latest {c['sha'][:7]} {c['date'][:10]} \"{_short(c['subject'], 70)}\"")
+            out.append(f"  {rel(f['file'])}: latest {_commit(f['changes'][-1])}")
         if len(r["files"]) > 3:
             out.append(f"  … {len(r['files']) - 3} more files")
     if len(rows) > limit:
@@ -172,27 +191,34 @@ def format_stale_docs(rows: list[dict], limit: int = 15) -> str:
     return "\n".join(out)
 
 
-def format_context(ctx: dict) -> str:
+def format_context(ctx: dict, req_text: int = 4, req_chars: int = 260) -> str:
     if not ctx["known"]:
-        return f"{ctx['file']}: not in the graph (new file, or run `ow build`)."
-    out = [f"Context for {ctx['file']}"]
+        return f"{rel(ctx['file'])}: not in the graph (new file, or run `ow build`)."
+    out = [f"Context for {rel(ctx['file'])}. {NOTE}"]
     if ctx["tasks"]:
         out.append("\nTasks that implement it:")
         for t in ctx["tasks"]:
-            flag = f" — WARNING: changed {t['changed_since']}x since done" if t["done"] and t["changed_since"] else ""
             state = "done" if t["done"] else "open"
-            out.append(f"- {t['task']} [{state}] {_short(t['title'], 80)}{flag}")
-            for req in sorted([q for q in t["reqs"] if q["key"]], key=lambda q: _natural(q["key"]))[:3]:
-                out.append(f"    {req['key']}: {_short(req['text'], 100)}")
+            out.append(f"- {t['task']} [{state}] {_short(t['title'], 80)}")
+            if t["done"] and t["changed_since"]:
+                shas = ", ".join(_commit(c, 60) for c in t["changes"][-3:])
+                out.append(f"  WARNING: this file changed after the task was done, in {shas}"
+                           + (f" (+{t['changed_since'] - 3} earlier)" if t["changed_since"] > 3 else "")
+                           + ". Check the requirements below still hold.")
+            reqs = sorted([q for q in t["reqs"] if q["key"]], key=lambda q: _natural(q["key"]))
+            for req in reqs[:req_text]:
+                out.append(f"    {req['key']}: {_short(req['text'], req_chars)}")
+            if len(reqs) > req_text:
+                out.append(f"    also covers: {', '.join(q['key'] for q in reqs[req_text:])}")
     if ctx["docs"]:
         out.append("\nDocs that mention it:")
         for d in ctx["docs"]:
-            flag = f" — may be stale ({d['changed_since']} later changes)" if d["changed_since"] else ""
-            out.append(f"- {d['doc']} ({d['kind']}){flag}")
+            flag = f" — may be stale ({d['changed_since']} later changes to this file)" if d["changed_since"] else ""
+            out.append(f"- {rel(d['doc'])} ({d['kind']}){flag}")
     if ctx["recent_commits"]:
         out.append("\nRecent commits:")
-        out += [f"- {c['sha'][:7]} {c['date'][:10]} {_short(c['subject'], 90)}" for c in ctx["recent_commits"]]
+        out += [f"- {_commit(c, 90)}" for c in ctx["recent_commits"]]
     if ctx["changes_with"]:
         out.append("\nUsually changes together with:")
-        out += [f"- {c['file']} ({c['times']}x)" for c in ctx["changes_with"]]
+        out += [f"- {rel(c['file'])} ({c['times']}x)" for c in ctx["changes_with"]]
     return "\n".join(out)

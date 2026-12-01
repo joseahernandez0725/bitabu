@@ -212,7 +212,10 @@ class QueryTests(GraphCase):
         self.assertEqual({d["doc"] for d in ctx["docs"]},
                          {"demo-repo/docs/guide.md", "demo-repo/specs/reminders/design.md"})
         text = queries.format_context(ctx)
-        self.assertIn("WARNING: changed 1x since done", text)
+        self.assertIn("WARNING: this file changed after the task was done, in ", text)
+        self.assertIn("also send on Tuesday", text)
+        self.assertIn("Context for src/reminder.py.", text)
+        self.assertNotIn("demo-repo/", text)
         self.assertIn("reminders/1.1: THE reminder SHALL go out on Monday.", text)
         self.assertFalse(queries.context_for(self.db, "demo-repo", "src/nope.py")["known"])
 
@@ -244,7 +247,7 @@ class QueryTests(GraphCase):
         replies = [json.loads(l) for l in out.stdout.splitlines()]
         self.assertEqual([r["id"] for r in replies], [1, 2], out.stderr)
         self.assertEqual(replies[0]["result"]["serverInfo"]["name"], "organized-work")
-        self.assertIn("Context for demo-repo/src/reminder.py", replies[1]["result"]["content"][0]["text"])
+        self.assertIn("Context for src/reminder.py", replies[1]["result"]["content"][0]["text"])
 
 
 if __name__ == "__main__":
