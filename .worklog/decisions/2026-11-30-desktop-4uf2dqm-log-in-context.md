@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-11-30-desktop-4uf2dqm-log-in-context
-status: proposed
+status: confirmed
 stage: STAGE_03A
 affects:
   - src/bitabu/queries.py

@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-11-30-desktop-4uf2dqm-snapshots-not-stale
-status: proposed
+status: confirmed
 stage: STAGE_03A
 affects:
   - src/bitabu/specs.py
