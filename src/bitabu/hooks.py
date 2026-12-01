@@ -5,7 +5,8 @@ here. Implemented for Claude Code's hook protocol (JSON on stdin, JSON on stdout
 A hook never breaks the chat: any failure ends quietly with exit code 0.
 
 - session-start: register the chat; tell the agent its session id and who else is working.
-- pre-edit:      if another live chat holds the file, ask the person before editing.
+- pre-edit:      if another live chat holds the file, stop that edit once and tell the agent why
+                 (it asks the person); the same edit made again within 10 minutes goes through.
 - post-edit:     the chat now holds the file it edited ("editing").
 - session-end:   release the chat's claims.
 """
@@ -67,10 +68,15 @@ def handle(event: str, payload: dict) -> dict | None:
         if not rel or rel.startswith(".."):
             return None
         held = coord.holders(root, rel, session)
-        if held:
-            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                           "permissionDecisionReason": "BitaBu: " + coord.warning(held)}}
-        return None
+        if not held:
+            return None
+        if coord.first_warning(root, session, rel):
+            # Stop once and tell the agent why. "ask" is not enough: in auto or bypass permission
+            # modes it is resolved without anyone seeing it (found in a real two-chat test).
+            return {"systemMessage": "BitaBu: " + coord.warning(held),
+                    "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                           "permissionDecisionReason": "BitaBu: " + coord.stop_message(held)}}
+        return {"systemMessage": f"BitaBu: {rel} is also held by another chat; edited after the warning."}
 
     if event == "post-edit":
         rel = rel_path(root, target_file(payload))

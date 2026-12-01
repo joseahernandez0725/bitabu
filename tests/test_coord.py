@@ -43,9 +43,14 @@ class CoordTests(unittest.TestCase):
         self.assertIsNone(self.hook("pre-edit", A, self.repo, "src/job.py"))   # its own file: no warning
         warn = self.hook("pre-edit", B, self.repo, "src/job.py")
         out = warn["hookSpecificOutput"]
-        self.assertEqual(out["permissionDecision"], "ask")                     # a warning, not a lock
+        self.assertEqual(out["permissionDecision"], "deny")                    # stopped once, told why
         self.assertIn("src/job.py is held by chat aaaa1111", out["permissionDecisionReason"])
         self.assertIn("editing it", out["permissionDecisionReason"])
+        self.assertIn("make the same edit again", out["permissionDecisionReason"])
+        self.assertIn("held by chat aaaa1111", warn["systemMessage"])          # the person sees it too
+        again = self.hook("pre-edit", B, self.repo, "src/job.py")              # a warning, not a lock
+        self.assertNotIn("hookSpecificOutput", again)
+        self.assertIn("edited after the warning", again["systemMessage"])
         self.assertIsNone(self.hook("pre-edit", B, self.repo, "src/other.py"))
         self.hook("session-end", A, self.repo)
         self.assertIsNone(self.hook("pre-edit", B, self.repo, "src/job.py"))   # released when A closed

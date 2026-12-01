@@ -21,6 +21,7 @@ from pathlib import Path
 from .writer import machine_name, normalize_path
 
 STALE_AFTER = 30 * 60          # a session silent for 30 minutes no longer holds anything
+ACK_WINDOW = 10 * 60           # after a warning, the same edit goes through for 10 minutes
 EDIT_LEASE = "editing"         # the task name of a claim taken just by editing a file
 
 
@@ -163,6 +164,21 @@ def holders(repo: Path, file: str, session: str = "") -> list[dict]:
             if c["file"] == file and c["session"] != session and alive(data, c["session"], now)]
 
 
+def first_warning(repo: Path, session: str, file: str) -> bool:
+    """True the first time this chat meets a held file (it is stopped and told);
+    False when it was already warned in the last ACK_WINDOW (the edit goes through)."""
+    key = f"{session}|{normalize_path(file)}"
+    with locked(repo) as data:
+        acks = data.setdefault("acks", {})
+        now = _now()
+        for k in [k for k, t in acks.items() if now - t > ACK_WINDOW]:
+            del acks[k]
+        if key in acks:
+            return False
+        acks[key] = now
+        return True
+
+
 @dataclass
 class Board:
     sessions: list[dict]
@@ -208,5 +224,10 @@ def warning(conflicts: list[dict]) -> str:
     c = max(conflicts, key=lambda c: c["at"])
     task = "editing it" if c["task"] == EDIT_LEASE else f"task: {c['task']}"
     return (f"{c['file']} is held by {c['who']} since {ago(c['since'])} ({task}). "
-            "Editing it here may overwrite that chat's work; check with the person, or pick another file. "
-            "One git worktree per chat avoids this.")
+            "Editing it here may overwrite that chat's work. One git worktree per chat avoids this.")
+
+
+def stop_message(conflicts: list[dict]) -> str:
+    return (warning(conflicts) + " This edit was stopped once so you can check: tell the person and ask "
+            f"whether to go ahead. If they agree, make the same edit again within {ACK_WINDOW // 60} minutes "
+            "and it will go through; otherwise pick another file.")
