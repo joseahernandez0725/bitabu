@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-01-desktop-4uf2dqm-editing-holds-file
-status: proposed
+status: confirmed
 stage: STAGE_04A
 affects:
   - src/bitabu/coord.py

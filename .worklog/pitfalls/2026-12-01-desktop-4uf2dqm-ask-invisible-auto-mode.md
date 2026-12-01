@@ -1,7 +1,7 @@
 ---
 type: pitfall
 id: 2026-12-01-desktop-4uf2dqm-ask-invisible-auto-mode
-status: proposed
+status: confirmed
 stage: STAGE_04A
 affects:
   - src/bitabu/hooks.py
