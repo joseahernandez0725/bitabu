@@ -74,8 +74,10 @@ class StageTests(unittest.TestCase):
         third = stages.close_stage(self.repo, today=DAY)    # a path that does not exist
         self.assertIn("mentions `src/gone.py`, which does not exist", third.problems)
 
+        reviewed += "\nRequirement `reminders/1.2` is a spec key, not a file.\n"
         (self.repo / first.doc).write_text(reviewed, encoding="utf-8")
         last = stages.close_stage(self.repo, today=DAY)
+        self.assertEqual(last.problems, [])
         self.assertEqual(last.entry, f"{DAY}-box-stage-02a-closed")
         wl = worklog.load(self.repo)
         self.assertIn("STAGE_02A", wl.closed_stages())

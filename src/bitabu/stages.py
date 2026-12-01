@@ -158,7 +158,8 @@ def verify_doc(repo: Path, wl: worklog.Worklog, text: str) -> list[str]:
     files = worklog.tracked_files(repo, include_untracked=True)
     moves = worklog.rename_map(repo)
     for p in sorted(set(PATH_IN_TEXT.findall(text))):
-        if "/" in p and "." in p.rsplit("/", 1)[-1] and p not in files and moves.get(p) not in files:
+        looks_like_file = re.search(r"\.[A-Za-z][A-Za-z0-9]{0,6}$", p)  # not a spec key like reminders/1.2
+        if looks_like_file and p not in files and moves.get(p) not in files:
             problems.append(f"mentions `{p}`, which does not exist")
     return problems
 

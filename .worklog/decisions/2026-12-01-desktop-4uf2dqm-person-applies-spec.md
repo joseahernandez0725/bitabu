@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-01-desktop-4uf2dqm-person-applies-spec
-status: proposed
+status: confirmed
 stage: STAGE_03D
 affects:
   - src/bitabu/spec_edit.py
