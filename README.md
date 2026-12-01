@@ -44,6 +44,22 @@ with `supersedes`.
 
 `bitacora` is an alias of `log`: Spanish for a ship's log, where the name BitaBu comes from.
 
+## Stages
+
+A stage is a stretch of work with a goal. While it is open, every new entry is tagged with it; when it closes, BitaBu
+drafts the stage document from the log and git, and you finish it.
+
+```sh
+bitabu stage open STAGE_04A "Hooks for Claude Code"
+bitabu stage status           # entries, commits and files so far; ready to close?
+bitabu stage close            # 1st run: drafts docs/stages/STAGE_04A-….md from the log and git
+                              # you review it and add what only you know
+bitabu stage close            # 2nd run: checks the document (ids, paths) and closes the stage
+```
+
+A stage with proposed entries does not close, and the document of a closed stage is never edited: if a decision changes
+later, `bitabu log check` warns that the document cites a superseded entry.
+
 ## The project's own log
 
 This repository uses its own format from day one: [`.worklog/`](.worklog/README.md) holds decisions, pitfalls,

@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import queries, worklog, writer
+from . import queries, stages, worklog, writer
 from .build import build, default_graph
 from .relate_client import Relate, RelateError
 
@@ -14,6 +14,31 @@ STATS = """
 MATCH (n) UNWIND labels(n) AS label
 RETURN label, count(*) AS nodes ORDER BY label
 """
+
+
+def stage_command(repo: Path, args) -> int:
+    try:
+        if args.stage_cmd == "status":
+            print(stages.status(repo))
+        elif args.stage_cmd == "open":
+            w = stages.open_stage(repo, args.name, args.goal)
+            print(f"opened {w.stage}\n  {w.path}")
+        else:
+            r = stages.close_stage(repo, args.name)
+            if r.drafted:
+                print(f"draft written: {r.doc}\n  review it, fill in what only you know, remove the draft line,"
+                      f"\n  then run `bitabu stage close` again to close {r.stage}.")
+            elif r.problems:
+                print(f"{r.stage} not closed; {r.doc} needs:")
+                print("\n".join(f"  - {p}" for p in r.problems))
+                return 1
+            else:
+                print(f"closed {r.stage}\n  snapshot: {r.doc}\n  entry: {r.entry}"
+                      "\n  commit both together; then open the next stage.")
+    except writer.LogError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def log_command(repo: Path, args) -> int:
@@ -89,6 +114,14 @@ def main(argv: list[str] | None = None) -> int:
     lc = lsub.add_parser("confirm", help="approve proposed entries (a person's step)")
     lc.add_argument("ids", nargs="+", help="full ids or their unique topic")
     lsub.add_parser("pending", help="entries waiting for approval")
+    st = sub.add_parser("stage", help="open and close stages (a person's step)")
+    ssub = st.add_subparsers(dest="stage_cmd", required=True)
+    so = ssub.add_parser("open", help="open a stage")
+    so.add_argument("name", help="STAGE_<NN>[letter], e.g. STAGE_04 or STAGE_04A")
+    so.add_argument("goal", help="one line: what the stage is for")
+    sc = ssub.add_parser("close", help="1st run: draft the stage document; 2nd run: check it and close")
+    sc.add_argument("name", nargs="?", default="", help="default: the open stage")
+    ssub.add_parser("status", help="the open stage and whether it is ready to close")
     sub.add_parser("mcp", help="serve the tools over MCP stdio (for any agent)")
     q = sub.add_parser("query", help="run a read-only Cypher query")
     q.add_argument("statement")
@@ -103,6 +136,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd in ("log", "bitacora"):
             return log_command(repo, args)
+        if args.cmd == "stage":
+            return stage_command(repo, args)
         if args.cmd == "mcp":
             from .mcp_server import serve
             serve(repo, graph)
