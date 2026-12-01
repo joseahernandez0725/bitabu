@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import gitimport, specs
+from . import gitimport, specs, worklog
 from .relate_client import Relate, find_relate
 
 
@@ -53,5 +53,9 @@ def build(repo: Path, graph: Path | None = None, importer: str = "auto") -> dict
         t1 = time.perf_counter()
         idx = specs.index_repo(db, repo, history)
         result["index"] = vars(idx)
+        wl = worklog.load(repo)
+        result["worklog"] = {"entries": worklog.index_worklog(db, repo, wl),
+                             "errors": len(wl.errors),
+                             "renames": worklog.index_renames(db, repo)}
         result["seconds"] = {"git": round(t1 - t0, 2), "index": round(time.perf_counter() - t1, 2)}
     return result

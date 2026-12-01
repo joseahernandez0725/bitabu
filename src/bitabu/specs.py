@@ -195,6 +195,10 @@ def doc_kind(path: str, spec_dirs: set[str]) -> str:
     if folder in spec_dirs and name in SPEC_FILES:
         return "spec"
     low = path.lower()
+    if low.startswith(".worklog/"):
+        return "worklog"      # entries: never edited, judged by supersedes, not by dates
+    if "/stages/" in "/" + low:
+        return "stage"        # stage snapshots: never edited after closing
     if "/steering/" in "/" + low:
         return "steering"
     if "/adr/" in "/" + low or "/decisions/" in "/" + low:

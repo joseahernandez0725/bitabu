@@ -30,7 +30,7 @@ ORDER BY t.key
 # A doc that mentions a code file changed by commits after the doc's last change.
 STALE_DOCS = """
 MATCH (d:Doc)-[:LAST_CHANGED_IN]->(last:Commit), (d)-[:MENTIONS]->(f:File)<-[:TOUCHED]-(later:Commit)
-WHERE d.kind <> 'spec' OR NOT d.path ENDS WITH '/tasks.md'
+WHERE (d.kind <> 'spec' OR NOT d.path ENDS WITH '/tasks.md') AND NOT d.kind IN ['worklog', 'stage']
 WITH d, last, f, later
 WHERE later.authored_at > last.authored_at
   AND NOT (f.path ENDS WITH '.md' OR f.path ENDS WITH '.mdx' OR f.path ENDS WITH '.txt')
@@ -63,15 +63,28 @@ LIMIT $limit
 
 CONTEXT_DOCS = """
 MATCH (d:Doc)-[:MENTIONS]->(f:File {path: $path})
-WHERE NOT (d.kind = 'spec' AND d.path ENDS WITH '/tasks.md')
+WHERE NOT (d.kind = 'spec' AND d.path ENDS WITH '/tasks.md') AND d.kind <> 'worklog'
 OPTIONAL MATCH (d)-[:LAST_CHANGED_IN]->(last:Commit)
 OPTIONAL MATCH (f)<-[:TOUCHED]-(later:Commit) WHERE later.authored_at > last.authored_at
 RETURN d.path AS doc, d.kind AS kind, d.title AS title, count(later) AS changed_since
 ORDER BY changed_since DESC, doc LIMIT $limit
 """
 
+CONTEXT_ENTRIES = """
+MATCH (e:Entry)-[:AFFECTS]->(:File {path: $path})
+WHERE e.current AND e.type IN ['pitfall', 'decision']
+RETURN e.id AS id, e.type AS type, e.status AS status, e.stage AS stage, e.text AS text
+ORDER BY CASE e.type WHEN 'pitfall' THEN 0 ELSE 1 END, e.date DESC, e.id
+LIMIT $limit
+"""
+
 CONTEXT_COMMITS = """
-MATCH (c:Commit)-[:TOUCHED]->(:File {path: $path})
+MATCH (f:File {path: $path})
+OPTIONAL MATCH (old:File)-[:RENAMED_TO*1..10]->(f)
+WITH f, collect(DISTINCT old) AS olds
+UNWIND [f] + olds AS n
+MATCH (c:Commit)-[:TOUCHED]->(n)
+WITH DISTINCT c
 RETURN c.sha AS sha, toString(c.authored_at) AS date, c.subject AS subject
 ORDER BY c.authored_at DESC LIMIT $limit
 """
@@ -106,6 +119,7 @@ def context_for(db: Relate, prefix: str, path: str, limit: int = 8, max_shared: 
     return {
         "file": p,
         "known": bool(exists),
+        "entries": db.read(CONTEXT_ENTRIES, path=p, limit=limit),
         "tasks": db.read(CONTEXT_TASKS, path=p, limit=limit, max_shared=max_shared),
         "docs": db.read(CONTEXT_DOCS, path=p, limit=limit),
         "recent_commits": db.read(CONTEXT_COMMITS, path=p, limit=5),
@@ -195,6 +209,13 @@ def format_context(ctx: dict, req_text: int = 4, req_chars: int = 260) -> str:
     if not ctx["known"]:
         return f"{rel(ctx['file'])}: not in the graph (new file, or run `bitabu build`)."
     out = [f"Context for {rel(ctx['file'])}. {NOTE}"]
+    for kind, heading in (("pitfall", "Pitfalls (read before editing):"), ("decision", "Decisions in force:")):
+        rows = [e for e in ctx.get("entries", []) if e["type"] == kind]
+        if rows:
+            out.append(f"\n{heading}")
+            for e in rows:
+                state = "" if e["status"] == "confirmed" else " (proposed, not approved yet)"
+                out.append(f"- {_short(e['text'], 300)} [{e['id']}{state}]")
     if ctx["tasks"]:
         out.append("\nTasks that implement it:")
         for t in ctx["tasks"]:
@@ -213,7 +234,8 @@ def format_context(ctx: dict, req_text: int = 4, req_chars: int = 260) -> str:
     if ctx["docs"]:
         out.append("\nDocs that mention it:")
         for d in ctx["docs"]:
-            flag = f" — may be stale ({d['changed_since']} later changes to this file)" if d["changed_since"] else ""
+            flag = (f" — may be stale ({d['changed_since']} later changes to this file)"
+                    if d["changed_since"] and d["kind"] != "stage" else "")
             out.append(f"- {rel(d['doc'])} ({d['kind']}){flag}")
     if ctx["recent_commits"]:
         out.append("\nRecent commits:")

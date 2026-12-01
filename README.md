@@ -22,6 +22,19 @@ Built on [Relate](https://relatedb.ai/), the embedded graph database by Neo4j.
 
 The Markdown files stay the source of truth. The graph is derived, rebuilt on each machine, and never committed.
 
+## The log
+
+What cannot be derived from the code (decisions and why, pitfalls, hand-overs, stages) lives in `.worklog/`, one
+Markdown file per entry. `bitabu build` loads it into the graph, so `context_for` puts the pitfalls and decisions of a
+file in front of the agent before it edits.
+
+```sh
+bitabu log check              # ids, paths (following git renames), links, states; exit 1 on errors
+bitabu log list --stage STAGE_02 --type pitfall
+```
+
+`bitacora` is an alias of `log`: Spanish for a ship's log, where the name BitaBu comes from.
+
 ## The project's own log
 
 This repository uses its own format from day one: [`.worklog/`](.worklog/README.md) holds decisions, pitfalls,

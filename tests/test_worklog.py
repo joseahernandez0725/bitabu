@@ -1,0 +1,145 @@
+"""The log (.worklog/): parsing, verification that follows renames, and its place in the graph."""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from bitabu import queries, worklog
+from bitabu.build import build
+from bitabu.relate_client import Relate
+from test_build import git, write
+
+M = "2026-11-01-box"
+
+
+def entry(type_: str, topic: str, status: str, stage: str, affects=(), supersedes: str = "",
+          body: str = "Something.") -> tuple[str, str]:
+    folder = worklog.TYPES[type_]
+    lines = ["---", f"type: {type_}", f"id: {M}-{topic}", f"status: {status}", f"stage: {stage}", "affects:"]
+    lines += [f"  - {a}" for a in affects]
+    lines += [f"supersedes: {supersedes}", "---", body, ""]
+    return f".worklog/{folder}/{M}-{topic}.md", "\n".join(lines)
+
+
+def make_repo(root: Path) -> Path:
+    repo = root / "log-repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    write(repo, "src/old_name.py", "X = 1\n")
+    write(repo, "src/job.py", "def run():\n    pass\n")
+    for path, text in [
+        entry("stage", "stage-01", "closed", "STAGE_01"),
+        entry("stage", "stage-02a", "open", "STAGE_02A"),
+        entry("pitfall", "night-runs", "confirmed", "STAGE_01", ["src/job.py"],
+              body="The job must never run at night: the bank closes its API."),
+        entry("decision", "first-try", "confirmed", "STAGE_01", ["src/old_name.py"]),
+        entry("decision", "second-try", "confirmed", "STAGE_02A", ["src/job.py"], f"{M}-first-try",
+              body="Run the job once a week."),
+        entry("decision", "forgotten", "proposed", "STAGE_01"),     # proposed in a closed stage
+        entry("decision", "waiting", "proposed", "STAGE_02A", ["src/job.py"]),
+    ]:
+        write(repo, path, text)
+    write(repo, ".worklog/decisions/2026-11-01-box-Bad_Name.md",
+          "---\ntype: decision\nid: 2026-11-01-box-Bad_Name\nstatus: maybe\nstage: two\naffects:\n"
+          "  - src/nowhere.py\nsupersedes: nobody\n---\nBroken on purpose.\n")
+    write(repo, "docs/stage-01.md", f"# Stage 01\n\nWe chose {M}-first-try.\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "log")
+    git(repo, "mv", "src/old_name.py", "src/new_name.py")
+    git(repo, "commit", "-qm", "rename")
+    return repo
+
+
+class WorklogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.repo = make_repo(Path(cls.tmp.name))
+        cls.wl, cls.issues = worklog.check(cls.repo)
+        cls.text = [str(i) for i in cls.issues]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def has(self, level: str, fragment: str):
+        self.assertTrue(any(t.startswith(level) and fragment in t for t in self.text),
+                        f"no {level} with {fragment!r} in:\n" + "\n".join(self.text))
+
+    def test_parsing(self):
+        e = self.wl.entries[f"{M}-second-try"]
+        self.assertEqual((e.type, e.status, e.stage, e.affects, e.supersedes),
+                         ("decision", "confirmed", "STAGE_02A", ["src/job.py"], f"{M}-first-try"))
+        self.assertEqual(e.title, "Run the job once a week.")
+        self.assertEqual(e.date, "2026-11-01")
+
+    def test_renames_are_followed(self):
+        self.has("note", "affects src/old_name.py -> renamed to src/new_name.py")
+        self.assertEqual(self.wl.resolve("src/old_name.py"), "src/new_name.py")
+        self.assertFalse(any("old_name.py, which does not exist" in t for t in self.text))
+
+    def test_broken_entry(self):
+        for fragment in ("id is not <date>-<machine>-<topic>", "status 'maybe'", "stage 'two'",
+                         "affects src/nowhere.py, which does not exist", "supersedes nobody"):
+            self.has("error", fragment)
+
+    def test_states(self):
+        self.has("error", f"{M}-forgotten: still proposed, but STAGE_01 is closed")
+        self.assertFalse(any(f"{M}-waiting: still proposed" in t for t in self.text))  # its stage is open
+        self.assertFalse(self.wl.current(f"{M}-first-try"))
+        self.assertTrue(self.wl.current(f"{M}-second-try"))
+
+    def test_docs_citing_superseded_entries(self):
+        self.has("warning", f"docs/stage-01.md: cites {M}-first-try, superseded by {M}-second-try")
+
+    def test_crlf_warning(self):
+        e = worklog.parse_entry("---\r\ntype: pitfall\r\nid: x\r\n---\r\nBody\r\n", "x.md")
+        self.assertTrue(e.crlf)
+        self.assertEqual((e.type, e.body), ("pitfall", "Body"))
+
+
+class WorklogGraphTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        cls.repo = make_repo(root)
+        cls.graph = root / "graph"
+        cls.result = build(cls.repo, cls.graph, importer="builtin")
+        cls.db = Relate(cls.graph, read_only=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.tmp.cleanup()
+
+    def test_entries_in_the_graph(self):
+        rows = self.db.read("MATCH (n:Decision {id: $id})-[:SUPERSEDES]->(o:Decision) "
+                            "RETURN o.id AS old, o.current AS old_current, n.current AS new_current",
+                            id=f"{M}-second-try")
+        self.assertEqual(rows, [{"old": f"{M}-first-try", "old_current": False, "new_current": True}])
+        rows = self.db.read("MATCH (:Entry {id: $id})-[r:AFFECTS]->(f:File) RETURN f.path AS p, r.written_as AS w",
+                            id=f"{M}-first-try")
+        self.assertEqual(rows, [{"p": "log-repo/src/new_name.py", "w": "src/old_name.py"}])
+
+    def test_context_for_brings_pitfalls_and_decisions(self):
+        ctx = queries.context_for(self.db, "log-repo", "src/job.py")
+        text = queries.format_context(ctx)
+        self.assertIn("Pitfalls (read before editing):", text)
+        self.assertIn("The job must never run at night", text)
+        self.assertIn("Run the job once a week.", text)
+        self.assertIn(f"{M}-waiting (proposed, not approved yet)", text)
+        self.assertLess(text.index("Pitfalls"), text.index("Decisions in force"))
+
+    def test_history_survives_a_rename(self):
+        ctx = queries.context_for(self.db, "log-repo", "src/new_name.py")
+        self.assertEqual([c["subject"] for c in ctx["recent_commits"]], ["rename", "log"])
+
+    def test_log_entries_are_not_stale_docs(self):
+        kinds = {r["kind"] for r in queries.stale_docs(self.db)}
+        self.assertFalse(kinds & {"worklog", "stage"})
+
+
+if __name__ == "__main__":
+    unittest.main()

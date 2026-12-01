@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import queries
+from . import queries, worklog
 from .build import build, default_graph
 from .relate_client import Relate, RelateError
 
@@ -14,6 +14,22 @@ STATS = """
 MATCH (n) UNWIND labels(n) AS label
 RETURN label, count(*) AS nodes ORDER BY label
 """
+
+
+def log_command(repo: Path, args) -> int:
+    if args.log_cmd == "check":
+        wl, issues = worklog.check(repo)
+        print(worklog.format_check(wl, issues))
+        return 1 if any(i.level == "error" for i in issues) else 0
+    wl = worklog.load(repo)
+    for e in sorted(wl.entries.values(), key=lambda e: (e.stage, e.type, e.id)):
+        if (args.type and e.type != args.type) or (args.stage and e.stage != args.stage):
+            continue
+        if not args.all and not wl.current(e.id):
+            continue
+        mark = "" if wl.current(e.id) else " (superseded)"
+        print(f"{e.stage:10} {e.type:9} {e.status:9} {e.id}{mark}\n{'':30}{e.title[:110]}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -32,6 +48,14 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("context", help="what to know before touching a file")
     c.add_argument("path")
     c.add_argument("--json", action="store_true")
+    lg = sub.add_parser("log", aliases=["bitacora"],
+                        help="the project's log in .worklog/ (alias: bitacora, Spanish for ship's log)")
+    lsub = lg.add_subparsers(dest="log_cmd", required=True)
+    lsub.add_parser("check", help="verify ids, paths (following git renames), links and states")
+    ll = lsub.add_parser("list", help="list entries in force")
+    ll.add_argument("--type", choices=("decision", "pitfall", "stage", "handover"))
+    ll.add_argument("--stage", help="e.g. STAGE_03A")
+    ll.add_argument("--all", action="store_true", help="include superseded entries")
     sub.add_parser("mcp", help="serve the tools over MCP stdio (for any agent)")
     q = sub.add_parser("query", help="run a read-only Cypher query")
     q.add_argument("statement")
@@ -44,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "build":
             print(json.dumps(build(repo, graph, args.importer), indent=2, ensure_ascii=False))
             return 0
+        if args.cmd in ("log", "bitacora"):
+            return log_command(repo, args)
         if args.cmd == "mcp":
             from .mcp_server import serve
             serve(repo, graph)
