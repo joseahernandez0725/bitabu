@@ -55,6 +55,7 @@ class StageTests(unittest.TestCase):
         self.assertEqual(first.doc, "docs/stages/STAGE_02A-weekly-reminders-every-client.md")
         text = (self.repo / first.doc).read_text(encoding="utf-8")
         self.assertIn("Goal when it opened: Weekly reminders for every client", text)
+        self.assertTrue(text.startswith("# STAGE_02A — Weekly reminders for every client\n"))
         self.assertIn(f"`{d.id}` — Send on Monday", text)
         self.assertIn("reminder on Monday", text)          # commits of the stage
         self.assertIn("- `src/job.py`", text)               # files of the stage

@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-01-desktop-4uf2dqm-close-two-runs
-status: proposed
+status: confirmed
 stage: STAGE_03C
 affects:
   - src/bitabu/stages.py

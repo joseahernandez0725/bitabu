@@ -102,7 +102,10 @@ def draft(repo: Path, wl: worklog.Worklog, stage: str, today: str) -> str:
     handovers = [e for e in entries if e.type == "handover"]
     facts = git_facts(repo, op) if op else GitFacts()
 
-    out = [f"# {stage} — {goal[:70] or 'stage'}", "",
+    title = goal.split(";")[0].strip() or "stage"
+    if len(title) > 70:
+        title = title[:69].rsplit(" ", 1)[0].rstrip(",") + " …"
+    out = [f"# {stage} — {title[:1].upper() + title[1:]}", "",
            f"Closed {today} · machine `{writer.machine_name()}`.",
            "This document is a snapshot and is not edited after closing. What is true today lives in `.worklog/`.",
            "", f"{DRAFT_MARK} written by `bitabu stage close` from the log and git. Fill in the paragraph, add what "
