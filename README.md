@@ -22,6 +22,21 @@ Built on [Relate](https://relatedb.ai/), the embedded graph database by Neo4j.
 
 The Markdown files stay the source of truth. The graph is derived, rebuilt on each machine, and never committed.
 
+## Changing what a spec says
+
+When the code moved on, the spec can follow — but never on its own. The agent proposes new wording for one
+requirement or task (MCP: `spec_item`, then `propose_spec_change`), with the reason and the commit that made the old
+text untrue. You decide:
+
+```sh
+bitabu spec pending           # each proposal: target, evidence commit, why, - old / + new
+bitabu spec apply <id>        # edits the .md (only if the old text is still there exactly) and confirms
+bitabu spec reject <id>       # turns it down; the spec is not touched
+```
+
+Applying changes only that wording, keeps the file's line endings, and leaves a `change` entry in the log, so the
+commit carries both the new spec text and why it changed.
+
 ## The log
 
 What cannot be derived from the code (decisions and why, pitfalls, hand-overs, stages) lives in `.worklog/`, one
@@ -96,7 +111,7 @@ text is really wrong is for the agent to read and for you to approve.
 
 ## Any agent
 
-`bitabu mcp` serves `context_for`, `stale_tasks`, `stale_docs`, `propose_decision` and `propose_pitfall` over MCP stdio, so Claude Code, Codex, Gemini CLI,
+`bitabu mcp` serves `context_for`, `stale_tasks`, `stale_docs`, `spec_item`, `propose_spec_change`, `propose_decision` and `propose_pitfall` over MCP stdio, so Claude Code, Codex, Gemini CLI,
 Cursor or Kiro can use the same graph. For Claude Code, in the repository:
 
 ```sh

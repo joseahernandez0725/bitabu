@@ -9,7 +9,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, queries, writer
+from . import __version__, queries, spec_edit, writer
 from .relate_client import Relate, RelateError
 
 PROTOCOL = "2025-06-18"
@@ -55,6 +55,30 @@ TOOLS = [
             "required": ["text", "why"]},
     },
     {
+        "name": "spec_item",
+        "description": ("The exact current text of one requirement (acceptance criterion) or task in the specs, "
+                        "with its file and lines. Read it before proposing a change to it."),
+        "inputSchema": {"type": "object", "properties": {
+            "kind": {"type": "string", "enum": ["requirement", "task"]},
+            "key": {"type": "string", "description": "<spec>/<number>, e.g. reminders/1.2"}},
+            "required": ["kind", "key"]},
+    },
+    {
+        "name": "propose_spec_change",
+        "description": ("Propose new wording for one requirement or task when the code no longer matches it "
+                        "(for example after stale_tasks or context_for warned). The spec is NOT changed: the "
+                        "proposal waits for the person, who applies it with `bitabu spec apply` or turns it down. "
+                        "Give the reason and, if known, the commit that made the old text untrue."),
+        "inputSchema": {"type": "object", "properties": {
+            "kind": {"type": "string", "enum": ["requirement", "task"]},
+            "key": {"type": "string", "description": "<spec>/<number>"},
+            "new": {"type": "string", "description": "The new wording."},
+            "why": {"type": "string", "description": "Why the old wording is no longer true."},
+            "old": {"type": "string", "description": "Exact text to replace; default: the whole wording."},
+            "evidence": {"type": "string", "description": "Commit sha that made the old text untrue."}},
+            "required": ["kind", "key", "new", "why"]},
+    },
+    {
         "name": "propose_pitfall",
         "description": ("Record something non-obvious that whoever touches certain files must know (a trap, a "
                         "constraint, a thing that broke). It is shown first in context_for for those files once "
@@ -74,6 +98,15 @@ class Server:
         self.graph = graph
 
     def call(self, name: str, args: dict) -> str:
+        if name == "spec_item":
+            return spec_edit.item_text(self.repo, args.get("kind", ""), args.get("key", ""))
+        if name == "propose_spec_change":
+            w = spec_edit.propose_change(self.repo, args.get("kind", ""), args.get("key", ""),
+                                         args.get("new", ""), args.get("why", ""), args.get("old", "") or "",
+                                         args.get("evidence", "") or "")
+            return (f"Proposed {w.id} in {w.stage}. The spec was not changed. "
+                    f"Tell the person it is waiting for them: `bitabu spec apply {w.id}` to change the spec, "
+                    f"or `bitabu spec reject {w.id}`.")
         if name in ("propose_decision", "propose_pitfall"):
             type_ = "decision" if name == "propose_decision" else "pitfall"
             w = writer.propose(self.repo, type_, args.get("text", ""), args.get("why", ""),

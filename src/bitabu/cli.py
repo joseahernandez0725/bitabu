@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import queries, stages, worklog, writer
+from . import queries, spec_edit, stages, worklog, writer
 from .build import build, default_graph
 from .relate_client import Relate, RelateError
 
@@ -14,6 +14,32 @@ STATS = """
 MATCH (n) UNWIND labels(n) AS label
 RETURN label, count(*) AS nodes ORDER BY label
 """
+
+
+def spec_command(repo: Path, args) -> int:
+    try:
+        if args.spec_cmd == "show":
+            print(spec_edit.item_text(repo, args.kind, args.key))
+        elif args.spec_cmd == "propose":
+            w = spec_edit.propose_change(repo, args.kind, args.key, args.new, args.why, args.old, args.evidence)
+            print(f"proposed {w.id} in {w.stage}\n  approve: bitabu spec apply {w.id}"
+                  f"\n  turn down: bitabu spec reject {w.id}")
+        elif args.spec_cmd == "pending":
+            rows = [e for e in writer.pending(repo) if e.type == "change"]
+            print(f"{len(rows)} spec changes waiting" + ("" if rows else "."))
+            for e in rows:
+                print(spec_edit.format_change(e))
+        elif args.spec_cmd == "apply":
+            for key in args.ids:
+                entry_id, path = spec_edit.apply_change(repo, key)
+                print(f"applied {entry_id}\n  {path} changed; commit it together with the log entry")
+        else:
+            for key in args.ids:
+                print(f"rejected {spec_edit.reject_change(repo, key)}")
+    except writer.LogError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def stage_command(repo: Path, args) -> int:
@@ -114,6 +140,23 @@ def main(argv: list[str] | None = None) -> int:
     lc = lsub.add_parser("confirm", help="approve proposed entries (a person's step)")
     lc.add_argument("ids", nargs="+", help="full ids or their unique topic")
     lsub.add_parser("pending", help="entries waiting for approval")
+    sp = sub.add_parser("spec", help="change what a spec says: propose, then a person applies or rejects")
+    spsub = sp.add_subparsers(dest="spec_cmd", required=True)
+    for name, helptext in (("show", "the exact current text of a requirement or task"),
+                           ("propose", "propose new wording (born proposed)")):
+        p = spsub.add_parser(name, help=helptext)
+        p.add_argument("kind", choices=("requirement", "task"))
+        p.add_argument("key", help="<spec>/<number>, e.g. reminders/1.1")
+        if name == "propose":
+            p.add_argument("new", help="the new wording")
+            p.add_argument("--why", required=True)
+            p.add_argument("--old", default="", help="the exact text to replace (default: the whole wording)")
+            p.add_argument("--evidence", default="", help="commit that made the old text untrue")
+    spsub.add_parser("pending", help="spec changes waiting for a decision")
+    for name, helptext in (("apply", "approve: edit the spec and confirm the proposal"),
+                           ("reject", "turn the proposal down; the spec is not touched")):
+        p = spsub.add_parser(name, help=helptext)
+        p.add_argument("ids", nargs="+", help="full ids or their unique ending")
     st = sub.add_parser("stage", help="open and close stages (a person's step)")
     ssub = st.add_subparsers(dest="stage_cmd", required=True)
     so = ssub.add_parser("open", help="open a stage")
@@ -138,6 +181,8 @@ def main(argv: list[str] | None = None) -> int:
             return log_command(repo, args)
         if args.cmd == "stage":
             return stage_command(repo, args)
+        if args.cmd == "spec":
+            return spec_command(repo, args)
         if args.cmd == "mcp":
             from .mcp_server import serve
             serve(repo, graph)

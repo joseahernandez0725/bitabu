@@ -12,9 +12,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 WORKLOG_DIR = ".worklog"
-TYPES = {"stage": "stages", "decision": "decisions", "pitfall": "pitfalls", "handover": "handovers"}
+TYPES = {"stage": "stages", "decision": "decisions", "pitfall": "pitfalls", "handover": "handovers",
+         "change": "changes"}
 STATUSES = {"stage": {"open", "closed"}, "decision": {"proposed", "confirmed"},
-            "pitfall": {"proposed", "confirmed"}, "handover": {"proposed", "confirmed"}}
+            "pitfall": {"proposed", "confirmed"}, "handover": {"proposed", "confirmed"},
+            "change": {"proposed", "confirmed", "rejected"}}   # change: new wording for a spec item
 STAGE_NAME = re.compile(r"^STAGE_\d{2}[A-Z]?$")
 ID_SHAPE = re.compile(r"^(\d{4}-\d{2}-\d{2})-([a-z0-9][a-z0-9\-]*?)-([a-z0-9][a-z0-9\-]*)$")
 
@@ -30,6 +32,8 @@ class Entry:
     supersedes: str = ""
     body: str = ""
     crlf: bool = False
+    target: str = ""               # change: "<requirement|task> <spec>/<number>"
+    evidence: str = ""             # change: the commit that made the old text untrue, if known
 
     @property
     def title(self) -> str:
@@ -92,7 +96,7 @@ def parse_entry(text: str, path: str) -> Entry:
         kv = re.match(r"^([a-z_]+):\s*(.*)$", line)
         if kv:
             key, value = kv.group(1), kv.group(2).strip()
-            if key in ("id", "type", "status", "stage", "supersedes"):
+            if key in ("id", "type", "status", "stage", "supersedes", "target", "evidence"):
                 setattr(entry, key, value)
     return entry
 
@@ -233,7 +237,8 @@ def index_worklog(db, repo: Path, wl: Worklog) -> int:
     prefix = repo.resolve().name
     sp = lambda p: f"{prefix}/{p}"  # noqa: E731
     db.write("CREATE INDEX entry_id IF NOT EXISTS FOR (e:Entry) ON (e.id)")
-    labels = {"decision": "Decision", "pitfall": "Pitfall", "stage": "Stage", "handover": "Handover"}
+    labels = {"decision": "Decision", "pitfall": "Pitfall", "stage": "Stage", "handover": "Handover",
+              "change": "Change"}
     total = 0
     for type_, label in labels.items():
         rows = [{"id": e.id, "type": e.type, "status": e.status, "stage": e.stage, "title": e.title,

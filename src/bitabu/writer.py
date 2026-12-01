@@ -162,6 +162,9 @@ def confirm(repo: Path, key: str) -> str:
     e = wl.entries[entry_id]
     if e.type == "stage":
         raise LogError("stages are opened and closed, not confirmed")
+    if e.type == "change":
+        raise LogError("a spec change is approved with `bitabu spec apply` (it edits the spec), "
+                       "or turned down with `bitabu spec reject`")
     if e.status != "proposed":
         raise LogError(f"{entry_id} is already {e.status}")
     if not wl.current(entry_id):

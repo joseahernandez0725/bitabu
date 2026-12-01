@@ -1,6 +1,7 @@
 """Tests on a tiny invented repo created by the test itself (no real project data)."""
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import subprocess
@@ -55,7 +56,9 @@ _day = [0]
 def git(repo: Path, *args: str) -> str:
     if args[0] == "commit":
         _day[0] += 1
-    date = f"2026-11-{_day[0] or 1:02d}T10:00:00+00:00"
+    # one day later per commit, across the whole suite (a plain day number ran past the 31st)
+    date = (datetime.datetime(2026, 1, 1, 10, tzinfo=datetime.timezone.utc)
+            + datetime.timedelta(days=_day[0])).isoformat()
     env = {**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
     return subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
                            "-c", "core.autocrlf=false", "-C", str(repo), *args],
@@ -223,7 +226,8 @@ class QueryTests(GraphCase):
         server = Server(self.repo, self.graph)
         listed = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         self.assertEqual({t["name"] for t in listed["result"]["tools"]},
-                         {"context_for", "stale_tasks", "stale_docs", "propose_decision", "propose_pitfall"})
+                         {"context_for", "stale_tasks", "stale_docs", "propose_decision", "propose_pitfall",
+                          "spec_item", "propose_spec_change"})
         reply = server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                "params": {"name": "stale_tasks", "arguments": {}}})
         self.assertIn("also send on Tuesday", reply["result"]["content"][0]["text"])
