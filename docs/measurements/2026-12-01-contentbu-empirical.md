@@ -1,51 +1,88 @@
-# Empirical measurement — contentbu at 1ed652, 2026-12-01
+# Empirical measurement — contentbu at `a1ed652`, 2026-12-01
 
-Same question, two fresh Claude Code chats, two identical copies of the repository outside any BitaBu config
-(D:\Proyectos\medicion\contentbu-control and …\contentbu-bitabu). Model claude-opus-5-5, same settings.
-Numbers from the app's usage meter at the end of each chat (final context window).
+The same question asked in two fresh Claude Code chats, on two identical copies of the sample repository (same commit),
+one with BitaBu and one without. Numbers are read from the app's usage meter at the end of each chat, not asked to the
+agent. Model `claude-opus-5-5`, same settings in both chats.
 
-Question: "Voy a modificar `apps/contentbu/private-capture/src/transactions/codeLayer.ts`. Antes de tocarlo, dime qué
+## Setup
+
+- Copies outside any folder with BitaBu configuration: `D:\Proyectos\medicion\contentbu-control` (nothing added) and
+  `D:\Proyectos\medicion\contentbu-bitabu` (graph built with `bitabu build`, hooks with `bitabu hooks install`, and a
+  `.mcp.json` that runs `bitabu mcp`). Both at `a1ed652` with a clean git status.
+- Isolation checked in every round: the chat without BitaBu never called a BitaBu tool, and its MCP tool definitions
+  weigh less (13,404 tokens against 13,715; the difference is the `bitabu` server).
+- Each chat was told only to answer the question, change nothing, and use whatever it finds useful.
+
+## Round 1b — before editing a file
+
+Question: *"Voy a modificar `apps/contentbu/private-capture/src/transactions/codeLayer.ts`. Antes de tocarlo, dime qué
 requisitos y tareas de la spec aplican a ese archivo, qué decisiones o trampas debo respetar, y si algo de la spec dejó
-de ser cierto (con el commit que lo causó, si lo encuentras). No modifiques ningún archivo ni hagas commits."
-
-## Round 1b
+de ser cierto (con el commit que lo causó, si lo encuentras). No modifiques ningún archivo ni hagas commits."*
 
 | | Without BitaBu | With BitaBu |
 |---|---:|---:|
-| Messages and tool results | 42,716 | 36,503 |
+| Messages and tool results | 42,716 | 36,503 (−15%) |
 | MCP tool definitions | 13,404 | 13,715 |
 | System prompt, system tools, skills | 40,889 | 40,889 |
-| **Whole context** | **97,009** | **91,107** |
+| **Whole context** | **97,009** | **91,107 (−6%)** |
 | Turns | 12 | 8 |
-| Tool calls | 10 Bash | context_for, stale_tasks, 4 Bash |
+| Tool calls | 10 `Bash` | `context_for`, `stale_tasks`, 4 `Bash` |
 
-Both answers found task business-data/2.1, requirements 4.1–4.8, commit 6a404b4 and the stale "The code layer"
-section of design.md. The chat without BitaBu explored more and listed a few extra discrepancies.
+Quality: both found task `business-data/2.1`, requirements 4.1–4.8, commit `6a404b4` and the stale "The code layer"
+section of `design.md`. The chat without BitaBu explored more and listed a few extra discrepancies.
 
-## Round 2
+## Round 2 — which done tasks went stale
 
-Question: "¿Qué tareas de la spec `business-data` marcadas como hechas tienen código que cambió después de cerrarlas,
-sin que nadie volviera a revisar la tarea? Dame la lista con el archivo y el commit que causó el cambio."
+Question: *"¿Qué tareas de la spec `business-data` marcadas como hechas tienen código que cambió después de cerrarlas,
+sin que nadie volviera a revisar la tarea? Dame la lista con, para cada tarea, el archivo y el commit que causó el
+cambio. No modifiques ningún archivo ni hagas commits."*
 
 | | Without BitaBu | With BitaBu |
 |---|---:|---:|
-| Messages and tool results | 73,077 | 37,809 |
-| **Whole context** | **127,643** | **92,259** |
+| Messages and tool results | 73,077 | 37,809 (−48%) |
+| **Whole context** | **127,643** | **92,259 (−28%)** |
 | Turns | 19 | 4 |
-| Tool calls | git scripts | stale_tasks (twice) |
+| Tool calls | git scripts (one hung and was restarted) | `stale_tasks` twice |
 
-Both found 2.1 (6a404b4), 1.4 and 4.4 (1b83042). Only BitaBu found 4.2, 4.8 and 4.12 (1b83042). Only the chat without
-BitaBu found 2.2 and 1.1 (2c4ae4f), 1.1 and 4.1 (5ecbdbe), 3.3 (c165b07) and 4.3. BitaBu missed those because the
-causing commits also edited tasks.md for *other* tasks, and its rule counted any edit of the spec's tasks.md as a
-review. The chat without BitaBu counted a task as reviewed only when its own lines changed — a better rule.
+Quality, task by task:
+
+| Task (causing commit) | With BitaBu | Without BitaBu |
+|---|:-:|:-:|
+| 2.1 (`6a404b4`), 1.4 and 4.4 (`1b83042`) | yes | yes |
+| 4.2, 4.8, 4.12 (`1b83042`, `page/transactions.ts`) | yes | no |
+| 2.2 `merchantKey.ts` and 1.1 `money.ts` (`2c4ae4f`) | no | yes |
+| 1.1 and 4.1 `payload.ts` (`5ecbdbe`), 3.3 (`c165b07`), 4.3 | no | yes |
+
+BitaBu missed its share because the causing commits also edited `tasks.md` for **other** tasks (5, 6, 6A and 8), and
+its rule counted any edit of the spec's `tasks.md` as a review of every task in it. The chat without BitaBu counted a
+task as reviewed only when its own lines changed — a better rule, adopted as the next fix.
 
 ## Round 1 (discarded)
 
-The first round was invalid: both copies sat inside the BitaBu project folder, whose `.mcp.json` gave the control
-chat BitaBu too (it called context_for first). Both chats then measured ~93k.
+The first round was invalid: both copies sat inside the BitaBu project folder, whose `.mcp.json` also gave the control
+chat the BitaBu tools (its first call was `context_for`). Both chats measured about 93,000 tokens. Lesson: an
+`.mcp.json` in a parent folder reaches chats opened in its subfolders.
+
+## Conclusions
+
+- The saving depends on the question. When BitaBu answers it directly (stale tasks), the agent used 4 turns instead
+  of 19 and 28% less context. When the agent still needs to read the code (before editing a file), the saving is
+  small (6%), though it got there in a third fewer turns.
+- About 54,000 tokens of every chat are fixed (system prompt, tools, skills); BitaBu does not touch them.
+- An earlier estimate of "42× fewer tokens per file" (characters ÷ 4, `bitabu measure`) is an upper bound for one file,
+  not what happens in a real chat; it is presented as such.
+- Measuring with real agents found a real weakness (the "reviewed" rule) that tests and estimates had not.
 
 ## Caveats
 
-- Two rounds, one per question; model answers vary.
-- The meter shows the final context, not the total processed across turns; fewer turns likely means less total
+- One run per question; model answers vary between runs.
+- The meter shows the final context window, not the total processed across turns. Fewer turns likely means less total
   processing, but that was not measured.
+
+## Reproduce
+
+1. Clone the repository twice at the same commit, outside any folder with a `.mcp.json` or BitaBu hooks.
+2. In one copy: `bitabu build`, `bitabu hooks install`, and a `.mcp.json` with `{"mcpServers": {"bitabu":
+   {"command": "bitabu", "args": ["--repo", "<that copy>", "mcp"]}}}`.
+3. Open a fresh chat in each copy with the same model and settings, ask the same question word for word.
+4. Check that the chat without BitaBu called no BitaBu tool, then read each chat's usage meter.
