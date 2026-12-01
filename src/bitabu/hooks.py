@@ -1,0 +1,123 @@
+"""`bitabu hook <event>`: what the agent's environment runs at fixed moments.
+
+Hooks do not depend on the agent remembering anything, so the critical parts live
+here. Implemented for Claude Code's hook protocol (JSON on stdin, JSON on stdout).
+A hook never breaks the chat: any failure ends quietly with exit code 0.
+
+- session-start: register the chat; tell the agent its session id and who else is working.
+- pre-edit:      if another live chat holds the file, ask the person before editing.
+- post-edit:     the chat now holds the file it edited ("editing").
+- session-end:   release the chat's claims.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from . import coord
+
+EDIT_TOOLS = "Edit|Write|MultiEdit|NotebookEdit"
+
+
+def repo_root(cwd: str) -> Path | None:
+    out = subprocess.run(["git", "-C", cwd or ".", "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True, encoding="utf-8")
+    return Path(out.stdout.strip()) if out.returncode == 0 and out.stdout.strip() else None
+
+
+def rel_path(root: Path, file_path: str) -> str | None:
+    if not file_path:
+        return None
+    p = Path(file_path)
+    if not p.is_absolute():
+        p = root / p
+    try:
+        return Path(os.path.relpath(p.resolve(), root.resolve())).as_posix()
+    except ValueError:      # another drive on Windows
+        return None
+
+
+def target_file(payload: dict) -> str:
+    tool_input = payload.get("tool_input") or {}
+    return tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+
+
+def handle(event: str, payload: dict) -> dict | None:
+    session = payload.get("session_id") or ""
+    root = repo_root(payload.get("cwd") or os.getcwd())
+    if not session or root is None:
+        return None
+
+    if event == "session-start":
+        coord.start(root, session, payload.get("cwd", ""))
+        others = [s for s in coord.board(root).sessions if s["session"] != session]
+        lines = [f"BitaBu: this chat is session {session}. Before editing a file, call the MCP tool "
+                 "context_for on it. To take a task, call claim with this session id; call claims to see "
+                 "who holds what."]
+        if others:
+            lines.append(coord.format_board(coord.board(root), me=session))
+        return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}}
+
+    if event == "pre-edit":
+        coord.seen(root, session)
+        rel = rel_path(root, target_file(payload))
+        if not rel or rel.startswith(".."):
+            return None
+        held = coord.holders(root, rel, session)
+        if held:
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                           "permissionDecisionReason": "BitaBu: " + coord.warning(held)}}
+        return None
+
+    if event == "post-edit":
+        rel = rel_path(root, target_file(payload))
+        if rel and not rel.startswith(".."):
+            coord.claim(root, session, coord.EDIT_LEASE, [rel])
+        return None
+
+    if event == "session-end":
+        coord.end(root, session)
+        return None
+    return None
+
+
+def main(event: str) -> int:
+    try:
+        payload = json.loads(sys.stdin.read() or "{}")
+        reply = handle(event, payload)
+        if reply:
+            sys.stdout.write(json.dumps(reply))
+    except Exception as exc:  # never break the chat
+        sys.stderr.write(f"bitabu hook {event}: {exc}\n")
+    return 0
+
+
+# --------------------------------------------------------------------------- install
+def claude_code_hooks(command: str) -> dict:
+    def entry(event: str, matcher: str | None = None) -> dict:
+        e = {"hooks": [{"type": "command", "command": f"{command} hook {event}", "timeout": 10}]}
+        if matcher:
+            e["matcher"] = matcher
+        return e
+    return {"SessionStart": [entry("session-start")],
+            "PreToolUse": [entry("pre-edit", EDIT_TOOLS)],
+            "PostToolUse": [entry("post-edit", EDIT_TOOLS)],
+            "SessionEnd": [entry("session-end")]}
+
+
+def install_claude_code(repo: Path, command: str = "bitabu", local: bool = True) -> Path:
+    """Merge BitaBu's hooks into .claude/settings(.local).json, keeping everything else."""
+    path = repo / ".claude" / ("settings.local.json" if local else "settings.json")
+    settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    hooks = settings.setdefault("hooks", {})
+    for event, entries in claude_code_hooks(command).items():
+        kept = [e for e in hooks.get(event, [])
+                if not any(" hook " in h.get("command", "") and "bitabu" in h.get("command", "")
+                           for h in e.get("hooks", []))]
+        hooks[event] = kept + entries
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    return path

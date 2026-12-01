@@ -59,6 +59,26 @@ with `supersedes`.
 
 `bitacora` is an alias of `log`: Spanish for a ship's log, where the name BitaBu comes from.
 
+## Parallel chats
+
+Several chats (or agents) can work in the same repository on one machine, each ideally in its own git worktree.
+BitaBu keeps a board of who is working and which files each one holds, shared by all the worktrees of the repository
+and never committed (`<git-common-dir>/bitabu/sessions.json`).
+
+```sh
+bitabu hooks install          # Claude Code: session start, before/after editing a file, session end
+bitabu claims                 # active chats and what each one holds
+bitabu claim "Tuesday reminder" src/job.py   # take files for a task (agents: MCP tool `claim`)
+```
+
+- When a chat starts, it is told its session id and who else is working.
+- Editing a file makes the chat hold it. If another chat edits a file someone holds, **you are asked first**: a warning,
+  not a lock.
+- Closing a chat, or 30 minutes of silence, releases its files.
+
+Until the package is installed, hooks can call `python scripts/bitabu_dev.py` (`bitabu hooks install --command
+"python /path/to/scripts/bitabu_dev.py"`).
+
 ## Stages
 
 A stage is a stretch of work with a goal. While it is open, every new entry is tagged with it; when it closes, BitaBu
@@ -111,7 +131,7 @@ text is really wrong is for the agent to read and for you to approve.
 
 ## Any agent
 
-`bitabu mcp` serves `context_for`, `stale_tasks`, `stale_docs`, `spec_item`, `propose_spec_change`, `propose_decision` and `propose_pitfall` over MCP stdio, so Claude Code, Codex, Gemini CLI,
+`bitabu mcp` serves `context_for`, `stale_tasks`, `stale_docs`, `spec_item`, `propose_spec_change`, `propose_decision`, `propose_pitfall`, `claim`, `release` and `claims` over MCP stdio, so Claude Code, Codex, Gemini CLI,
 Cursor or Kiro can use the same graph. For Claude Code, in the repository:
 
 ```sh

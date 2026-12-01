@@ -1,0 +1,212 @@
+"""Pillar 3: chats working at the same time see each other.
+
+A session is one chat on one machine. Sessions and claims live in the repository's
+git common dir (`<git-common-dir>/bitabu/sessions.json`), so every chat on this
+machine sees them, also when each chat works in its own git worktree, and nothing
+is committed. A claim is a warning, not a lock: another chat may still edit the
+file, but the person is asked first.
+
+Two machines do not see each other's claims (they learn from git and the log).
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+from .writer import machine_name, normalize_path
+
+STALE_AFTER = 30 * 60          # a session silent for 30 minutes no longer holds anything
+EDIT_LEASE = "editing"         # the task name of a claim taken just by editing a file
+
+
+def store_path(repo: Path) -> Path:
+    out = subprocess.run(["git", "-C", str(repo), "rev-parse", "--git-common-dir"],
+                         capture_output=True, text=True, encoding="utf-8").stdout.strip()
+    common = Path(out) if out else repo / ".git"
+    if not common.is_absolute():
+        common = (repo / common).resolve()
+    return common / "bitabu" / "sessions.json"
+
+
+@contextmanager
+def locked(repo: Path, timeout: float = 5.0):
+    """Read-modify-write under a lock file: several chats' hooks may run at once."""
+    path = store_path(repo)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = path.with_suffix(".lock")
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > 30:   # left behind by a killed process
+                    lock.unlink()
+                    continue
+            except FileNotFoundError:
+                continue
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"{lock} is held by another process")
+            time.sleep(0.02)
+    try:
+        data = load(repo)
+        yield data
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        os.close(fd)
+        try:
+            lock.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def load(repo: Path) -> dict:
+    path = store_path(repo)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        data = {}
+    data.setdefault("sessions", {})
+    data.setdefault("claims", [])
+    return data
+
+
+def _now() -> float:
+    return time.time()
+
+
+def short(session: str) -> str:
+    return session[:8]
+
+
+def label(data: dict, session: str) -> str:
+    s = data["sessions"].get(session, {})
+    name = s.get("name") or f"chat {short(session)}"
+    return f"{name} on {s.get('machine', '?')}"
+
+
+def alive(data: dict, session: str, now: float | None = None) -> bool:
+    s = data["sessions"].get(session)
+    return bool(s) and not s.get("ended") and (now or _now()) - s.get("seen", 0) < STALE_AFTER
+
+
+# --------------------------------------------------------------------------- sessions
+def start(repo: Path, session: str, cwd: str = "", name: str = "") -> dict:
+    with locked(repo) as data:
+        s = data["sessions"].setdefault(session, {"started": _now()})
+        s.update({"machine": machine_name(), "cwd": cwd or str(repo), "seen": _now(), "ended": None})
+        if name:
+            s["name"] = name
+        return dict(s)
+
+
+def seen(repo: Path, session: str) -> None:
+    with locked(repo) as data:
+        s = data["sessions"].setdefault(session, {"started": _now(), "machine": machine_name()})
+        s["seen"], s["ended"] = _now(), None
+
+
+def end(repo: Path, session: str) -> list[dict]:
+    """The chat closed: its claims are released and returned (for the hand-over)."""
+    with locked(repo) as data:
+        mine = [c for c in data["claims"] if c["session"] == session]
+        data["claims"] = [c for c in data["claims"] if c["session"] != session]
+        if session in data["sessions"]:
+            data["sessions"][session]["ended"] = _now()
+        return mine
+
+
+# --------------------------------------------------------------------------- claims
+def claim(repo: Path, session: str, task: str, files: list[str]) -> list[dict]:
+    """Take files for a task. Returns the conflicts with other live chats (the claim is made anyway)."""
+    files = [normalize_path(f) for f in files if normalize_path(f)]
+    with locked(repo) as data:
+        now = _now()
+        s = data["sessions"].setdefault(session, {"started": now, "machine": machine_name()})
+        s["seen"], s["ended"] = now, None
+        conflicts = [c for c in data["claims"] if c["file"] in files and c["session"] != session
+                     and alive(data, c["session"], now)]
+        for f in files:
+            existing = next((c for c in data["claims"] if c["session"] == session and c["file"] == f), None)
+            if existing:
+                if task != EDIT_LEASE:       # a named task replaces a plain "editing" lease, never the reverse
+                    existing["task"] = task
+                existing["at"] = now
+            else:
+                data["claims"].append({"session": session, "file": f, "task": task, "since": now, "at": now})
+        return [dict(c, who=label(data, c["session"])) for c in conflicts]
+
+
+def release(repo: Path, session: str, files: list[str] | None = None) -> int:
+    files = [normalize_path(f) for f in files] if files else None
+    with locked(repo) as data:
+        before = len(data["claims"])
+        data["claims"] = [c for c in data["claims"]
+                          if not (c["session"] == session and (files is None or c["file"] in files))]
+        return before - len(data["claims"])
+
+
+def holders(repo: Path, file: str, session: str = "") -> list[dict]:
+    """Live claims on a file by other chats."""
+    data = load(repo)
+    file = normalize_path(file)
+    now = _now()
+    return [dict(c, who=label(data, c["session"])) for c in data["claims"]
+            if c["file"] == file and c["session"] != session and alive(data, c["session"], now)]
+
+
+@dataclass
+class Board:
+    sessions: list[dict]
+    claims: list[dict]
+
+
+def board(repo: Path) -> Board:
+    data = load(repo)
+    now = _now()
+    sessions = []
+    for sid, s in data["sessions"].items():
+        if alive(data, sid, now):
+            sessions.append({"session": sid, "who": label(data, sid), "cwd": s.get("cwd", ""),
+                             "since": s.get("started", now), "seen": s.get("seen", now)})
+    claims = [dict(c, who=label(data, c["session"])) for c in data["claims"] if alive(data, c["session"], now)]
+    return Board(sorted(sessions, key=lambda s: s["since"]), sorted(claims, key=lambda c: (c["session"], c["file"])))
+
+
+def ago(t: float) -> str:
+    m = int((_now() - t) // 60)
+    return "just now" if m < 1 else f"{m} min ago" if m < 120 else f"{m // 60} h ago"
+
+
+def format_board(b: Board, me: str = "") -> str:
+    if not b.sessions:
+        return "No other chat is working in this repository on this machine."
+    out = [f"{len(b.sessions)} active chats in this repository:"]
+    for s in b.sessions:
+        mine = " (you)" if s["session"] == me else ""
+        out.append(f"\n- {s['who']}{mine}, started {ago(s['since'])}, last seen {ago(s['seen'])}")
+        held = [c for c in b.claims if c["session"] == s["session"]]
+        tasks: dict[str, list[str]] = {}
+        for c in held:
+            tasks.setdefault(c["task"], []).append(c["file"])
+        for task, files in tasks.items():
+            out.append(f"  {task}: {', '.join(files[:6])}" + (f" (+{len(files) - 6})" if len(files) > 6 else ""))
+        if not held:
+            out.append("  holds no files")
+    return "\n".join(out)
+
+
+def warning(conflicts: list[dict]) -> str:
+    c = max(conflicts, key=lambda c: c["at"])
+    task = "editing it" if c["task"] == EDIT_LEASE else f"task: {c['task']}"
+    return (f"{c['file']} is held by {c['who']} since {ago(c['since'])} ({task}). "
+            "Editing it here may overwrite that chat's work; check with the person, or pick another file. "
+            "One git worktree per chat avoids this.")

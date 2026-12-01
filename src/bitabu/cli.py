@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
-from . import queries, spec_edit, stages, worklog, writer
+from . import coord, hooks, queries, spec_edit, stages, worklog, writer
 from .build import build, default_graph
 from .relate_client import Relate, RelateError
 
@@ -14,6 +15,21 @@ STATS = """
 MATCH (n) UNWIND labels(n) AS label
 RETURN label, count(*) AS nodes ORDER BY label
 """
+
+
+def coord_command(repo: Path, args) -> int:
+    if args.cmd == "claims":
+        print(coord.format_board(coord.board(repo)))
+        return 0
+    session = args.session or f"cli-{writer.machine_name()}"
+    if args.cmd == "claim":
+        conflicts = coord.claim(repo, session, args.task, args.files)
+        print(f"{session} holds {', '.join(args.files)} for: {args.task}")
+        for c in conflicts:
+            print(f"  warning: {coord.warning([c])}")
+    else:
+        print(f"released {coord.release(repo, session, args.files or None)} claims of {session}")
+    return 0
 
 
 def spec_command(repo: Path, args) -> int:
@@ -157,6 +173,22 @@ def main(argv: list[str] | None = None) -> int:
                            ("reject", "turn the proposal down; the spec is not touched")):
         p = spsub.add_parser(name, help=helptext)
         p.add_argument("ids", nargs="+", help="full ids or their unique ending")
+    cl = sub.add_parser("claim", help="take files for a task (a warning for other chats, not a lock)")
+    cl.add_argument("task")
+    cl.add_argument("files", nargs="+")
+    cl.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""))
+    rl = sub.add_parser("release", help="let go of files (all of this session's if none given)")
+    rl.add_argument("files", nargs="*")
+    rl.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""))
+    sub.add_parser("claims", help="active chats in this repository and what each one holds")
+    hk = sub.add_parser("hook", help="run by the agent's environment (Claude Code hook protocol)")
+    hk.add_argument("event", choices=("session-start", "pre-edit", "post-edit", "session-end"))
+    hi = sub.add_parser("hooks", help="install the hooks for an agent")
+    hi.add_argument("action", choices=("install", "show"))
+    hi.add_argument("--agent", choices=("claude-code",), default="claude-code")
+    hi.add_argument("--command", default="bitabu", help="how the hook calls BitaBu (default: bitabu)")
+    hi.add_argument("--shared", action="store_true",
+                    help="write .claude/settings.json (committed) instead of settings.local.json")
     st = sub.add_parser("stage", help="open and close stages (a person's step)")
     ssub = st.add_subparsers(dest="stage_cmd", required=True)
     so = ssub.add_parser("open", help="open a stage")
@@ -183,6 +215,17 @@ def main(argv: list[str] | None = None) -> int:
             return stage_command(repo, args)
         if args.cmd == "spec":
             return spec_command(repo, args)
+        if args.cmd == "hook":
+            return hooks.main(args.event)
+        if args.cmd == "hooks":
+            if args.action == "show":
+                print(json.dumps({"hooks": hooks.claude_code_hooks(args.command)}, indent=2))
+            else:
+                path = hooks.install_claude_code(repo, args.command, local=not args.shared)
+                print(f"hooks installed in {path}\n  they take effect in chats started from now on")
+            return 0
+        if args.cmd in ("claim", "release", "claims"):
+            return coord_command(repo, args)
         if args.cmd == "mcp":
             from .mcp_server import serve
             serve(repo, graph)

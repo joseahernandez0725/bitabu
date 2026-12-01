@@ -6,10 +6,11 @@ between calls and hooks can read it at the same time.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
-from . import __version__, queries, spec_edit, writer
+from . import __version__, coord, queries, spec_edit, writer
 from .relate_client import Relate, RelateError
 
 PROTOCOL = "2025-06-18"
@@ -55,6 +56,30 @@ TOOLS = [
             "required": ["text", "why"]},
     },
     {
+        "name": "claim",
+        "description": ("Take a task and the files it will touch, so other chats working in this repository are "
+                        "warned before editing them. A warning, not a lock. Use the session id that BitaBu gave "
+                        "this chat when it started. Returns the chats that already hold any of those files."),
+        "inputSchema": {"type": "object", "properties": {
+            "session": {"type": "string", "description": "This chat's session id (given at session start)."},
+            "task": {"type": "string", "description": "What this chat is doing, in a few words."},
+            "files": {"type": "array", "items": {"type": "string"}, "description": "Repo-relative paths."}},
+            "required": ["task", "files"]},
+    },
+    {
+        "name": "release",
+        "description": "Let go of files this chat claimed (all of them if none are given), e.g. when a task is done.",
+        "inputSchema": {"type": "object", "properties": {
+            "session": {"type": "string"},
+            "files": {"type": "array", "items": {"type": "string"}}}},
+    },
+    {
+        "name": "claims",
+        "description": ("Which chats are working in this repository on this machine, since when, and which "
+                        "files each holds and for what task. Call it to see what is free before starting."),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
         "name": "spec_item",
         "description": ("The exact current text of one requirement (acceptance criterion) or task in the specs, "
                         "with its file and lines. Read it before proposing a change to it."),
@@ -96,8 +121,26 @@ class Server:
     def __init__(self, repo: Path, graph: Path):
         self.repo = repo
         self.graph = graph
+        self.session = os.environ.get("BITABU_SESSION") or f"mcp-{os.getpid()}"  # fallback only
 
     def call(self, name: str, args: dict) -> str:
+        if name in ("claim", "release", "claims"):
+            session = args.get("session") or self.session
+            if name == "claims":
+                return coord.format_board(coord.board(self.repo), me=session)
+            if name == "release":
+                n = coord.release(self.repo, session, list(args.get("files") or []) or None)
+                return f"Released {n} claims of session {session}."
+            files = list(args.get("files") or [])
+            if not files:
+                raise ValueError("claim needs the files the task will touch")
+            conflicts = coord.claim(self.repo, session, args.get("task") or "unnamed task", files)
+            note = "" if args.get("session") else (f" (no session id given; used {session}: pass the id from "
+                                                  "session start so the edit hooks recognise this chat)")
+            text = f"Session {session} holds {', '.join(files)} for: {args.get('task')}.{note}"
+            for c in conflicts:
+                text += "\nWARNING: " + coord.warning([c])
+            return text
         if name == "spec_item":
             return spec_edit.item_text(self.repo, args.get("kind", ""), args.get("key", ""))
         if name == "propose_spec_change":
