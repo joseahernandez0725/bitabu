@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-11-30-desktop-4uf2dqm-english-names
-status: proposed
+status: confirmed
 stage: STAGE_01
 affects:
   - README.md

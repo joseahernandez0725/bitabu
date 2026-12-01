@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-11-30-desktop-4uf2dqm-mcp-stdio-client
-status: proposed
+status: confirmed
 stage: STAGE_01
 affects:
   - src/organized_work/relate_client.py

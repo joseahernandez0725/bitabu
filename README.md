@@ -76,4 +76,4 @@ The tests build a tiny invented repository on the fly; no real project data is u
 
 ## License
 
-MIT
+Apache-2.0

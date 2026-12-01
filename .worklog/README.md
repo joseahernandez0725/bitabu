@@ -38,4 +38,10 @@ One or two lines: what was decided.
 Why: the reason.
 ```
 
+## Stage numbers
+
+`STAGE_<NN>[<letter>]`: the number is the step of the build plan (a milestone); a letter marks a sub-stage, one
+piece of that step that closes on its own with its own short document (`STAGE_03A`, `STAGE_03B`…). A small step has
+no letter. Closed stages are never renamed.
+
 Stage documents (the snapshot written when a stage closes) live in `docs/stages/` and are never edited afterwards.

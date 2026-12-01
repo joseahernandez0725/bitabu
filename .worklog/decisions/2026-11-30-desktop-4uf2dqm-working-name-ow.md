@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-11-30-desktop-4uf2dqm-working-name-ow
-status: proposed
+status: confirmed
 stage: STAGE_01
 affects:
   - pyproject.toml

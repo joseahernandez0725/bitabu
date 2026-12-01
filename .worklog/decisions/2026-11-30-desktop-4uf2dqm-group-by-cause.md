@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-11-30-desktop-4uf2dqm-group-by-cause
-status: proposed
+status: confirmed
 stage: STAGE_02
 affects:
   - src/organized_work/queries.py

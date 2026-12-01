@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-11-30-desktop-4uf2dqm-directory-store
-status: proposed
+status: confirmed
 stage: STAGE_00
 affects:
   - src/organized_work/build.py
