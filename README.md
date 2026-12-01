@@ -135,15 +135,15 @@ text is really wrong is for the agent to read and for you to approve.
 being true?") was asked in two fresh Claude Code chats on two identical copies of the sample repository, one with
 BitaBu and one without, and read from the app's usage meter (2026-12-01, commit `a1ed652`):
 
-| | Without BitaBu | With BitaBu |
+| Question | Without BitaBu | With BitaBu |
 |---|---:|---:|
-| Messages and tool results (tokens) | 42,716 | 36,503 (−15%) |
-| Whole context (tokens) | 97,009 | 91,107 (−6%) |
-| Turns / tool calls | 12 / 10 | 8 / 6 |
+| "What applies to this file before I change it?" — whole context | 97,009 tokens, 12 turns | 91,107 (−6%), 8 turns |
+| "Which done tasks have code that changed after?" — whole context | 127,643 tokens, 19 turns | 92,259 (−28%), 4 turns |
 
-Both found the task, its requirements, the commit that made the spec untrue and the stale design section; BitaBu
-went there directly, in a third fewer turns. Most of the context is fixed (system prompt, tools) and the agent still
-reads the code to verify, so the saving is real but modest. `bitabu measure` gives a per-file upper bound (everything
+On the first question both answers were equally good; BitaBu went there directly. On the second, BitaBu answered in
+4 turns instead of 19, and each side found tasks the other missed — which showed that BitaBu's rule for "nobody
+reviewed the task" was too coarse (being fixed). Most of the context is fixed (system prompt, tools) and the agent
+still reads the code to verify, so the saving depends on the question. `bitabu measure` gives a per-file upper bound (everything
 an agent could read about a file against `context_for`: about 83,000 vs 2,000 tokens on the five most changed files,
 characters ÷ 4; see [`docs/measurements/`](docs/measurements/)). When a chat starts, the session-start hook adds a
 short `since_last_sync` summary.
