@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-01-desktop-4uf2dqm-agents-propose-people-confirm
-status: proposed
+status: confirmed
 stage: STAGE_03B
 affects:
   - src/bitabu/mcp_server.py
