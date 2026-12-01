@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import queries, worklog
+from . import queries, worklog, writer
 from .build import build, default_graph
 from .relate_client import Relate, RelateError
 
@@ -17,6 +17,28 @@ RETURN label, count(*) AS nodes ORDER BY label
 
 
 def log_command(repo: Path, args) -> int:
+    try:
+        if args.log_cmd == "propose":
+            w = writer.propose(repo, args.type, args.text, args.why, args.affects, args.supersedes,
+                               args.topic, args.stage)
+            print(f"proposed {w.id} in {w.stage}\n  {w.path}")
+            for note in w.notes:
+                print(f"  note: {note}")
+            print(f"  approve it with: bitabu log confirm {w.id}")
+            return 0
+        if args.log_cmd == "confirm":
+            for key in args.ids:
+                print(f"confirmed {writer.confirm(repo, key)}")
+            return 0
+        if args.log_cmd == "pending":
+            rows = writer.pending(repo)
+            print(f"{len(rows)} waiting for approval" + ("" if rows else "."))
+            for e in rows:
+                print(f"- {e.id} ({e.type}, {e.stage})\n  {e.title[:140]}")
+            return 0
+    except writer.LogError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
     if args.log_cmd == "check":
         wl, issues = worklog.check(repo)
         print(worklog.format_check(wl, issues))
@@ -56,6 +78,17 @@ def main(argv: list[str] | None = None) -> int:
     ll.add_argument("--type", choices=("decision", "pitfall", "stage", "handover"))
     ll.add_argument("--stage", help="e.g. STAGE_03A")
     ll.add_argument("--all", action="store_true", help="include superseded entries")
+    lp = lsub.add_parser("propose", help="add a new entry, born proposed (never edits an existing one)")
+    lp.add_argument("type", choices=("decision", "pitfall", "handover"))
+    lp.add_argument("text")
+    lp.add_argument("--why", default="", help="the reason (required for a decision)")
+    lp.add_argument("--affects", nargs="*", default=[], help="repo paths this entry is about")
+    lp.add_argument("--supersedes", default="", help="id of the entry this one replaces")
+    lp.add_argument("--topic", default="", help="short topic for the id (default: from the text)")
+    lp.add_argument("--stage", default="", help="default: the open stage")
+    lc = lsub.add_parser("confirm", help="approve proposed entries (a person's step)")
+    lc.add_argument("ids", nargs="+", help="full ids or their unique topic")
+    lsub.add_parser("pending", help="entries waiting for approval")
     sub.add_parser("mcp", help="serve the tools over MCP stdio (for any agent)")
     q = sub.add_parser("query", help="run a read-only Cypher query")
     q.add_argument("statement")

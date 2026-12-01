@@ -31,7 +31,16 @@ file in front of the agent before it edits.
 ```sh
 bitabu log check              # ids, paths (following git renames), links, states; exit 1 on errors
 bitabu log list --stage STAGE_02 --type pitfall
+bitabu log propose decision "One open period per client" --why "Two confuse the client" --affects src/job.py
+bitabu log pending            # what is waiting for your approval
+bitabu log confirm <id>       # approve (the full id or its unique topic)
 ```
+
+**The agent proposes, the code verifies, the person approves.** Agents record decisions and pitfalls with the MCP
+tools `propose_decision` and `propose_pitfall`; the code fills in the id, date, machine, open stage and folder, and
+refuses a path that does not exist or a link to an entry that is not in force. Every entry is born `proposed`, and
+there is no confirm tool over MCP: only a person confirms. Entries are never edited; a change of mind is a new entry
+with `supersedes`.
 
 `bitacora` is an alias of `log`: Spanish for a ship's log, where the name BitaBu comes from.
 
@@ -71,7 +80,7 @@ text is really wrong is for the agent to read and for you to approve.
 
 ## Any agent
 
-`bitabu mcp` serves `context_for`, `stale_tasks` and `stale_docs` over MCP stdio, so Claude Code, Codex, Gemini CLI,
+`bitabu mcp` serves `context_for`, `stale_tasks`, `stale_docs`, `propose_decision` and `propose_pitfall` over MCP stdio, so Claude Code, Codex, Gemini CLI,
 Cursor or Kiro can use the same graph. For Claude Code, in the repository:
 
 ```sh

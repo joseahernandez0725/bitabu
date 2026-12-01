@@ -9,7 +9,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, queries
+from . import __version__, queries, writer
 from .relate_client import Relate, RelateError
 
 PROTOCOL = "2025-06-18"
@@ -39,6 +39,32 @@ TOOLS = [
                         "doc was last edited, ranked by how many later changes they missed."),
         "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 15}}},
     },
+    {
+        "name": "propose_decision",
+        "description": ("Record a decision taken in this conversation, with its reason, in the project's log. "
+                        "Call it when the person and you settle on something that a future chat should know "
+                        "(an approach, a rule, a trade-off). It is written as 'proposed' and only counts once the "
+                        "person confirms it with `bitabu log confirm`. To change an earlier decision, pass its id "
+                        "in `supersedes`; never edit the old one."),
+        "inputSchema": {"type": "object", "properties": {
+            "text": {"type": "string", "description": "One or two lines: what was decided."},
+            "why": {"type": "string", "description": "The reason."},
+            "affects": {"type": "array", "items": {"type": "string"},
+                        "description": "Repo-relative paths the decision is about."},
+            "supersedes": {"type": "string", "description": "Id of the decision this one replaces, if any."}},
+            "required": ["text", "why"]},
+    },
+    {
+        "name": "propose_pitfall",
+        "description": ("Record something non-obvious that whoever touches certain files must know (a trap, a "
+                        "constraint, a thing that broke). It is shown first in context_for for those files once "
+                        "confirmed. Written as 'proposed'; the person confirms it."),
+        "inputSchema": {"type": "object", "properties": {
+            "text": {"type": "string", "description": "The pitfall, and what to do about it."},
+            "affects": {"type": "array", "items": {"type": "string"},
+                        "description": "Repo-relative paths where it applies."}},
+            "required": ["text", "affects"]},
+    },
 ]
 
 
@@ -48,6 +74,14 @@ class Server:
         self.graph = graph
 
     def call(self, name: str, args: dict) -> str:
+        if name in ("propose_decision", "propose_pitfall"):
+            type_ = "decision" if name == "propose_decision" else "pitfall"
+            w = writer.propose(self.repo, type_, args.get("text", ""), args.get("why", ""),
+                               list(args.get("affects") or []), args.get("supersedes", "") or "")
+            notes = "".join(f"\nnote: {n}" for n in w.notes)
+            return (f"Proposed {type_} {w.id} in {w.stage} ({w.path}).{notes}\n"
+                    f"It counts once the person confirms it: `bitabu log confirm {w.id}`. "
+                    "Tell them it is waiting for their approval.")
         if not self.graph.exists():
             return f"No graph at {self.graph}. Run `bitabu build` in {self.repo}."
         with Relate(self.graph, read_only=True) as db:
@@ -80,7 +114,7 @@ class Server:
             except KeyError:
                 return {"jsonrpc": "2.0", "id": mid,
                         "error": {"code": -32602, "message": f"unknown tool {params.get('name')}"}}
-            except (RelateError, ValueError) as exc:
+            except (RelateError, ValueError) as exc:  # writer.LogError is a ValueError
                 result = {"content": [{"type": "text", "text": f"error: {exc}"}], "isError": True}
         else:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"no method {method}"}}
