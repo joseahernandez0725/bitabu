@@ -1,15 +1,18 @@
 """Tests on a tiny invented repo created by the test itself (no real project data)."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
 
-from organized_work import specs
+from organized_work import queries, specs
 from organized_work.build import build
+from organized_work.mcp_server import Server
 from organized_work.relate_client import Relate
 
 REQUIREMENTS = """\
@@ -114,7 +117,9 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(r.resolve("src/", ""), None)              # folders are not files
 
 
-class BuildTests(unittest.TestCase):
+class GraphCase(unittest.TestCase):
+    """Builds the invented repo's graph once per test class."""
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
@@ -134,6 +139,8 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(len(rows), 1, rows)
         return rows[0]
 
+
+class BuildTests(GraphCase):
     def test_git_schema_matches_git_to_graph(self):
         self.assertEqual(self.result["git"]["commits"], 3)
         row = self.one("MATCH (c:Commit)-[:TOUCHED]->(f:File {path: 'demo-repo/src/reminder.py'}) "
@@ -175,6 +182,69 @@ class BuildTests(unittest.TestCase):
             "RETURN t.key AS task, f.path AS file, later.subject AS changed_by")
         self.assertEqual(rows, [{"task": "reminders/1.1", "file": "demo-repo/src/reminder.py",
                                  "changed_by": "also send on Tuesday"}])
+
+
+class QueryTests(GraphCase):
+    """Named questions and the MCP server, on the same invented repo."""
+
+    def test_stale_tasks_with_cause(self):
+        rows = queries.stale_tasks(self.db)
+        self.assertEqual([r["task"] for r in rows], ["reminders/1.1"])
+        change = rows[0]["files"][0]["changes"][0]
+        self.assertEqual(change["subject"], "also send on Tuesday")
+        self.assertEqual(sorted(rows[0]["requirements"]), ["reminders/1.1", "reminders/1.2"])
+        causes = queries.by_cause(rows)
+        self.assertEqual((causes[0]["subject"], causes[0]["tasks"]), ("also send on Tuesday", {"reminders/1.1"}))
+
+    def test_stale_docs(self):
+        rows = {r["doc"]: r for r in queries.stale_docs(self.db)}
+        self.assertIn("demo-repo/docs/guide.md", rows)
+        self.assertIn("demo-repo/specs/reminders/design.md", rows)
+        self.assertNotIn("demo-repo/specs/reminders/tasks.md", rows)  # tasks are judged by stale_tasks
+        files = [f["file"] for f in rows["demo-repo/docs/guide.md"]["files"]]
+        self.assertEqual(files, ["demo-repo/src/reminder.py"])  # quiet.py did not change
+
+    def test_context_for(self):
+        ctx = queries.context_for(self.db, "demo-repo", "./src/reminder.py")
+        self.assertTrue(ctx["known"])
+        self.assertEqual(ctx["tasks"][0]["task"], "reminders/1.1")
+        self.assertEqual(ctx["tasks"][0]["changed_since"], 1)
+        self.assertEqual({d["doc"] for d in ctx["docs"]},
+                         {"demo-repo/docs/guide.md", "demo-repo/specs/reminders/design.md"})
+        text = queries.format_context(ctx)
+        self.assertIn("WARNING: changed 1x since done", text)
+        self.assertIn("reminders/1.1: THE reminder SHALL go out on Monday.", text)
+        self.assertFalse(queries.context_for(self.db, "demo-repo", "src/nope.py")["known"])
+
+    def test_mcp_server_in_process(self):
+        server = Server(self.repo, self.graph)
+        listed = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        self.assertEqual({t["name"] for t in listed["result"]["tools"]},
+                         {"context_for", "stale_tasks", "stale_docs"})
+        reply = server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                               "params": {"name": "stale_tasks", "arguments": {}}})
+        self.assertIn("also send on Tuesday", reply["result"]["content"][0]["text"])
+        self.assertIsNone(server.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+        self.assertEqual(server.handle({"jsonrpc": "2.0", "id": 3, "method": "nope"})["error"]["code"], -32601)
+
+    def test_mcp_server_as_a_process(self):
+        """What an agent does: start `ow mcp`, initialize, call a tool."""
+        env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+        msgs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+             "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+             "params": {"name": "context_for", "arguments": {"path": "src/reminder.py"}}},
+        ]
+        out = subprocess.run([sys.executable, "-m", "organized_work.cli", "--repo", str(self.repo),
+                              "--graph", str(self.graph), "mcp"],
+                             input="".join(json.dumps(m) + "\n" for m in msgs),
+                             capture_output=True, text=True, encoding="utf-8", env=env, timeout=60)
+        replies = [json.loads(l) for l in out.stdout.splitlines()]
+        self.assertEqual([r["id"] for r in replies], [1, 2], out.stderr)
+        self.assertEqual(replies[0]["result"]["serverInfo"]["name"], "organized-work")
+        self.assertIn("Context for demo-repo/src/reminder.py", replies[1]["result"]["content"][0]["text"])
 
 
 if __name__ == "__main__":

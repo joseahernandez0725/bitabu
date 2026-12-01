@@ -167,6 +167,16 @@ class PathResolver:
                 return next(iter(hits))
         return None
 
+    @staticmethod
+    def bare_names(text: str) -> set[str]:
+        """File names written without a folder, like `limits.py`."""
+        out = set()
+        for tok in BACKTICK.findall(text):
+            tok = tok.strip()
+            if "/" not in tok and re.fullmatch(r"\.?[\w.\-]+\.[A-Za-z0-9]{1,6}", tok):
+                out.add(tok)
+        return out
+
     def mentions(self, text: str, doc_path: str) -> set[str]:
         doc_dir = doc_path.rsplit("/", 1)[0] if "/" in doc_path else ""
         out: set[str] = set()
@@ -348,7 +358,12 @@ def index_repo(db: Relate, repo: Path, history: list[GitCommit]) -> Index:
             if n not in leaves:
                 continue
             code = {p for p in files_of.get(sha, []) if is_code(p) and not p.startswith(folder + "/")}
-            mentioned = task_mentions.get(n, set())
+            mentioned = set(task_mentions.get(n, set()))
+            # a bare name (`limits.py`) counts when exactly one file of the completion commit has it
+            for bare in PathResolver.bare_names(tasks[n].text):
+                hits = [p for p in code if p.rsplit("/", 1)[-1] == bare]
+                if len(hits) == 1:
+                    mentioned.add(hits[0])
             for p in sorted(code | (mentioned & known)):
                 if not is_code(p):
                     continue

@@ -1,0 +1,104 @@
+"""`ow mcp`: the named tools over MCP stdio, for any agent (Claude Code, Codex, Gemini CLI, Cursor, Kiro).
+
+Each call opens the graph read-only for that call only, so `ow build` can rebuild it
+between calls and hooks can read it at the same time.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+from . import __version__, queries
+from .relate_client import Relate, RelateError
+
+PROTOCOL = "2025-06-18"
+
+TOOLS = [
+    {
+        "name": "context_for",
+        "description": ("What to know before touching a file: the tasks that implement it and the requirements "
+                        "they cover, the docs that mention it, whether any of them may be stale, its recent commits "
+                        "and the files that usually change with it. Call it before editing a file."),
+        "inputSchema": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "Repo-relative path, e.g. src/app/job.py"}},
+            "required": ["path"]},
+    },
+    {
+        "name": "stale_tasks",
+        "description": ("Done tasks whose implementing code changed after the task was ticked, by a commit that did "
+                        "not revisit the spec. Each one comes with the commit that caused it."),
+        "inputSchema": {"type": "object", "properties": {
+            "limit": {"type": "integer", "default": 20},
+            "loose": {"type": "boolean", "default": False,
+                      "description": "Also files only mentioned by the task, not in its completion commit."}}},
+    },
+    {
+        "name": "stale_docs",
+        "description": ("Docs (design, steering, ADRs, READMEs, guides) that mention code files changed after the "
+                        "doc was last edited, ranked by how many later changes they missed."),
+        "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 15}}},
+    },
+]
+
+
+class Server:
+    def __init__(self, repo: Path, graph: Path):
+        self.repo = repo
+        self.graph = graph
+
+    def call(self, name: str, args: dict) -> str:
+        if not self.graph.exists():
+            return f"No graph at {self.graph}. Run `ow build` in {self.repo}."
+        with Relate(self.graph, read_only=True) as db:
+            if name == "context_for":
+                return queries.format_context(queries.context_for(db, self.repo.name, args["path"]))
+            if name == "stale_tasks":
+                rows = queries.stale_tasks(db, strict=not args.get("loose", False))
+                return queries.format_stale_tasks(rows, int(args.get("limit", 20)))
+            if name == "stale_docs":
+                return queries.format_stale_docs(queries.stale_docs(db), int(args.get("limit", 15)))
+        raise KeyError(name)
+
+    def handle(self, msg: dict) -> dict | None:
+        method, mid = msg.get("method"), msg.get("id")
+        if mid is None:
+            return None  # notification
+        if method == "initialize":
+            result = {"protocolVersion": msg.get("params", {}).get("protocolVersion", PROTOCOL),
+                      "capabilities": {"tools": {}},
+                      "serverInfo": {"name": "organized-work", "version": __version__}}
+        elif method == "ping":
+            result = {}
+        elif method == "tools/list":
+            result = {"tools": TOOLS}
+        elif method == "tools/call":
+            params = msg.get("params", {})
+            try:
+                text = self.call(params.get("name", ""), params.get("arguments") or {})
+                result = {"content": [{"type": "text", "text": text}], "isError": False}
+            except KeyError:
+                return {"jsonrpc": "2.0", "id": mid,
+                        "error": {"code": -32602, "message": f"unknown tool {params.get('name')}"}}
+            except (RelateError, ValueError) as exc:
+                result = {"content": [{"type": "text", "text": f"error: {exc}"}], "isError": True}
+        else:
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"no method {method}"}}
+        return {"jsonrpc": "2.0", "id": mid, "result": result}
+
+
+def serve(repo: Path, graph: Path) -> None:
+    server = Server(repo, graph)
+    stdin = open(sys.stdin.fileno(), encoding="utf-8", closefd=False)
+    stdout = open(sys.stdout.fileno(), "w", encoding="utf-8", newline="\n", closefd=False)
+    for line in stdin:
+        if not line.strip():
+            continue
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        reply = server.handle(msg)
+        if reply is not None:
+            stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
+            stdout.flush()
