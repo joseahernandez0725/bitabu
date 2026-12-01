@@ -4,7 +4,8 @@ Hooks do not depend on the agent remembering anything, so the critical parts liv
 here. Implemented for Claude Code's hook protocol (JSON on stdin, JSON on stdout).
 A hook never breaks the chat: any failure ends quietly with exit code 0.
 
-- session-start: register the chat; tell the agent its session id and who else is working.
+- session-start: register the chat; tell the agent its session id, who else is working, and
+                 what changed since the last chat on this machine (since_last_sync).
 - pre-edit:      if another live chat holds the file, stop that edit once and tell the agent why
                  (it asks the person); the same edit made again within 10 minutes goes through.
 - post-edit:     the chat now holds the file it edited ("editing").
@@ -18,7 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import coord
+from . import coord, sync
 
 EDIT_TOOLS = "Edit|Write|MultiEdit|NotebookEdit"
 
@@ -60,6 +61,12 @@ def handle(event: str, payload: dict) -> dict | None:
                  "who holds what."]
         if others:
             lines.append(coord.format_board(coord.board(root), me=session))
+        try:
+            from .build import default_graph
+            lines.append(sync.summary(root, default_graph(root)))
+            sync.mark(root)
+        except Exception as exc:  # the summary is a help, never a blocker
+            lines.append(f"(BitaBu could not summarise recent changes: {exc})")
         return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}}
 
     if event == "pre-edit":

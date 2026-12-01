@@ -10,12 +10,19 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, coord, queries, spec_edit, writer
+from . import __version__, coord, queries, spec_edit, sync, writer
 from .relate_client import Relate, RelateError
 
 PROTOCOL = "2025-06-18"
 
 TOOLS = [
+    {
+        "name": "since_last_sync",
+        "description": ("What changed since the last chat on this machine: commits, new decisions, pitfalls and "
+                        "spec changes, what waits for the person's approval, the open stage, and whether the graph "
+                        "is behind. Call it when you start, instead of re-reading long project files."),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
     {
         "name": "context_for",
         "description": ("What to know before touching a file: the tasks that implement it and the requirements "
@@ -124,6 +131,10 @@ class Server:
         self.session = os.environ.get("BITABU_SESSION") or f"mcp-{os.getpid()}"  # fallback only
 
     def call(self, name: str, args: dict) -> str:
+        if name == "since_last_sync":
+            text = sync.summary(self.repo, self.graph)
+            sync.mark(self.repo)
+            return text
         if name in ("claim", "release", "claims"):
             session = args.get("session") or self.session
             if name == "claims":

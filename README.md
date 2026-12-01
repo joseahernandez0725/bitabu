@@ -122,6 +122,8 @@ bitabu build                      # graph in .bitabu/graph (git-ignored)
 bitabu stale                      # done tasks whose code changed after they were ticked, with the commit that did it
 bitabu stale --docs               # docs that mention code changed after the doc was last edited
 bitabu context src/app/job.py     # what to know before touching a file
+bitabu sync                       # what changed since the last chat on this machine (since_last_sync)
+bitabu measure                    # dated token measurement: today's reading vs context_for, per file
 bitabu stats                      # nodes by label
 bitabu query "MATCH (t:Task)-[:COMPLETED_IN]->(c:Commit) RETURN t.key, c.subject LIMIT 5"
 ```
@@ -129,10 +131,17 @@ bitabu query "MATCH (t:Task)-[:COMPLETED_IN]->(c:Commit) RETURN t.key, c.subject
 Every warning comes with evidence: *"stopped being true in this commit"*, never *"the model thinks…"*. Whether the
 text is really wrong is for the agent to read and for you to approve.
 
+**Fewer tokens.** To know what applies to a file, an agent today reads the instruction files plus every doc that
+mentions the file. On the sample repository, for its five most changed code files, that is about 83,000 tokens per
+file; `context_for` answers in about 2,000 — roughly 42 times less (characters ÷ 4, measured on 2026-12-01 at commit
+`a1ed652`; see [`docs/measurements/`](docs/measurements/)). When a chat starts, the session-start hook adds a short
+`since_last_sync` summary instead of having it re-read the project's long files.
+
 ## Any agent
 
-`bitabu mcp` serves `context_for`, `stale_tasks`, `stale_docs`, `spec_item`, `propose_spec_change`, `propose_decision`, `propose_pitfall`, `claim`, `release` and `claims` over MCP stdio, so Claude Code, Codex, Gemini CLI,
-Cursor or Kiro can use the same graph. For Claude Code, in the repository:
+`bitabu mcp` serves `since_last_sync`, `context_for`, `stale_tasks`, `stale_docs`, `spec_item`,
+`propose_spec_change`, `propose_decision`, `propose_pitfall`, `claim`, `release` and `claims` over MCP stdio, so
+Claude Code, Codex, Gemini CLI, Cursor or Kiro can use the same graph. For Claude Code, in the repository:
 
 ```sh
 claude mcp add bitabu -- bitabu mcp

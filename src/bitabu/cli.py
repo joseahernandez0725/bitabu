@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import coord, hooks, queries, spec_edit, stages, worklog, writer
+from . import coord, hooks, measure, queries, spec_edit, stages, sync, worklog, writer
 from .build import build, default_graph
 from .relate_client import Relate, RelateError
 
@@ -181,6 +181,11 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument("files", nargs="*")
     rl.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""))
     sub.add_parser("claims", help="active chats in this repository and what each one holds")
+    me = sub.add_parser("measure", help="dated token measurement: today's reading vs context_for, per file")
+    me.add_argument("files", nargs="*", help="repo paths (default: the most changed code files)")
+    me.add_argument("--limit", type=int, default=5)
+    sy = sub.add_parser("sync", help="what changed since the last chat on this machine (since_last_sync)")
+    sy.add_argument("--peek", action="store_true", help="do not move the 'since' mark")
     hk = sub.add_parser("hook", help="run by the agent's environment (Claude Code hook protocol)")
     hk.add_argument("event", choices=("session-start", "pre-edit", "post-edit", "session-end"))
     hi = sub.add_parser("hooks", help="install the hooks for an agent")
@@ -223,6 +228,17 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 path = hooks.install_claude_code(repo, args.command, local=not args.shared)
                 print(f"hooks installed in {path}\n  they take effect in chats started from now on")
+            return 0
+        if args.cmd == "measure":
+            if not graph.exists():
+                print(f"no graph at {graph}; run `bitabu build` first", file=sys.stderr)
+                return 2
+            print(measure.format_measure(measure.measure(repo, graph, args.files or None, args.limit)))
+            return 0
+        if args.cmd == "sync":
+            print(sync.summary(repo, graph))
+            if not args.peek:
+                sync.mark(repo)
             return 0
         if args.cmd in ("claim", "release", "claims"):
             return coord_command(repo, args)

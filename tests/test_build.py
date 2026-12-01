@@ -227,12 +227,22 @@ class QueryTests(GraphCase):
         listed = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         self.assertEqual({t["name"] for t in listed["result"]["tools"]},
                          {"context_for", "stale_tasks", "stale_docs", "propose_decision", "propose_pitfall",
-                          "spec_item", "propose_spec_change", "claim", "release", "claims"})
+                          "spec_item", "propose_spec_change", "claim", "release", "claims", "since_last_sync"})
         reply = server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                "params": {"name": "stale_tasks", "arguments": {}}})
         self.assertIn("also send on Tuesday", reply["result"]["content"][0]["text"])
         self.assertIsNone(server.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
         self.assertEqual(server.handle({"jsonrpc": "2.0", "id": 3, "method": "nope"})["error"]["code"], -32601)
+
+    def test_measure(self):
+        from bitabu import measure
+        m = measure.measure(self.repo, self.graph, files=["src/reminder.py"])
+        row = m["rows"][0]
+        self.assertEqual((row["file"], row["docs"]), ("src/reminder.py", 3))   # guide, design and tasks.md
+        self.assertGreater(row["bitabu_chars"], 0)
+        text = measure.format_measure(m)
+        self.assertIn("| `src/reminder.py` | 3 |", text)
+        self.assertIn("characters / 4", text)
 
     def test_mcp_server_as_a_process(self):
         """What an agent does: start `bitabu mcp`, initialize, call a tool."""

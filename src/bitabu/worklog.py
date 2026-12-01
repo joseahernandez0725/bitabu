@@ -207,9 +207,13 @@ def citations(repo: Path, wl: Worklog) -> list[Issue]:
         except OSError:
             continue
         for old in sorted(wl.superseded):
-            if old in text:
-                by = next(e.id for e in wl.entries.values() if e.supersedes == old)
-                issues.append(Issue("warning", p, f"cites {old}, superseded by {by}"))
+            if old not in text:
+                continue
+            by = next(e.id for e in wl.entries.values() if e.supersedes == old)
+            # a line that names the replacement too ("new supersedes old") is a record, not a stale citation
+            if all(by in line for line in text.splitlines() if old in line):
+                continue
+            issues.append(Issue("warning", p, f"cites {old}, superseded by {by}"))
     return issues
 
 

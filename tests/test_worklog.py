@@ -44,6 +44,7 @@ def make_repo(root: Path) -> Path:
           "---\ntype: decision\nid: 2026-11-01-box-Bad_Name\nstatus: maybe\nstage: two\naffects:\n"
           "  - src/nowhere.py\nsupersedes: nobody\n---\nBroken on purpose.\n")
     write(repo, "docs/stage-01.md", f"# Stage 01\n\nWe chose {M}-first-try.\n")
+    write(repo, "docs/stage-02a.md", f"# Stage 02A\n\n- `{M}-second-try` supersedes `{M}-first-try`\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "log")
     git(repo, "mv", "src/old_name.py", "src/new_name.py")
@@ -92,6 +93,7 @@ class WorklogTests(unittest.TestCase):
 
     def test_docs_citing_superseded_entries(self):
         self.has("warning", f"docs/stage-01.md: cites {M}-first-try, superseded by {M}-second-try")
+        self.assertFalse(any("docs/stage-02a.md" in t for t in self.text))  # records the replacement itself
 
     def test_crlf_warning(self):
         e = worklog.parse_entry("---\r\ntype: pitfall\r\nid: x\r\n---\r\nBody\r\n", "x.md")
