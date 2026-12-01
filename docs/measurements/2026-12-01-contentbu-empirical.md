@@ -57,6 +57,27 @@ BitaBu missed its share because the causing commits also edited `tasks.md` for *
 its rule counted any edit of the spec's `tasks.md` as a review of every task in it. The chat without BitaBu counted a
 task as reviewed only when its own lines changed — a better rule, adopted as the next fix.
 
+## Round 2b — the same question after the fix
+
+The fix: BitaBu now records, for each commit that edits a `tasks.md`, which tasks' own lines it changed
+(`(:Commit)-[:REVISITED]->(:Task)`), and a task is stale only if no commit revisited it at or after the change. The
+graph of the BitaBu copy was rebuilt and a fresh chat asked the same question word for word. The chat without BitaBu
+was not run again: its copy and its answer do not depend on the fix.
+
+| | Without BitaBu (round 2) | With BitaBu, before (round 2) | **With BitaBu, fixed (round 2b)** |
+|---|---:|---:|---:|
+| Messages and tool results | 73,077 | 37,809 | **28,136 (−62%)** |
+| **Whole context** | **127,643** | 92,259 | **82,586 (−35%)** |
+| Turns | 19 | 4 | **3** |
+| Tasks reported | 8 | 6 | **19** |
+
+Recall: the 19 tasks include everything either chat found in round 2 except task 4.3. The 9 tasks neither chat listed as
+"not reviewed" (3.1, 3.4, 4.10, 4.13, 6A.1, 6A.2, 6A.3, 6A.5, 7.2) are a grey zone: their code changed and their own
+text did not, but several of those changes were written down under *another* task of the same spec (the chat without
+BitaBu listed 3.4, 4.1 and 6A as "changed inside another task, original text now out of date", and set 3.1 and 7.2
+aside). BitaBu reports them; the person decides. The answer also showed that the text answer lists at most three files
+per task ("2 more files" without names), which the agent pointed out.
+
 ## Round 1 (discarded)
 
 The first round was invalid: both copies sat inside the BitaBu project folder, whose `.mcp.json` also gave the control
@@ -65,9 +86,9 @@ chat the BitaBu tools (its first call was `context_for`). Both chats measured ab
 
 ## Conclusions
 
-- The saving depends on the question. When BitaBu answers it directly (stale tasks), the agent used 4 turns instead
-  of 19 and 28% less context. When the agent still needs to read the code (before editing a file), the saving is
-  small (6%), though it got there in a third fewer turns.
+- The saving depends on the question. When BitaBu answers it directly (stale tasks), the agent used 3 turns instead
+  of 19 and 35% less context after the fix, and found more. When the agent still needs to read the code (before
+  editing a file), the saving is small (6%), though it got there in a third fewer turns.
 - About 54,000 tokens of every chat are fixed (system prompt, tools, skills); BitaBu does not touch them.
 - An earlier estimate of "42× fewer tokens per file" (characters ÷ 4, `bitabu measure`) is an upper bound for one file,
   not what happens in a real chat; it is presented as such.

@@ -7,15 +7,15 @@ from __future__ import annotations
 
 from .relate_client import Relate
 
-# A done task whose implementing file changed after the task was ticked, by a commit
-# that did not touch that spec's tasks.md (so nobody revisited the task).
+# A done task whose implementing file changed after the task was ticked, and nobody revisited
+# the task's own lines in tasks.md at that commit or later (editing other tasks does not count).
 # strict: the file must be both in the completion commit and mentioned by the task.
 STALE_TASKS = """
 MATCH (s:Spec)-[:HAS_TASK]->(t:Task)-[:COMPLETED_IN]->(done:Commit),
       (t)-[r:IMPLEMENTED_IN]->(f:File)<-[:TOUCHED]-(later:Commit)
 WHERE t.done AND r.via_mention AND (r.via_commit OR NOT $strict)
   AND later.authored_at > done.authored_at
-  AND NOT EXISTS { MATCH (later)-[:TOUCHED]->(:File {path: s.path + '/tasks.md'}) }
+  AND NOT EXISTS { MATCH (rev:Commit)-[:REVISITED]->(t) WHERE rev.authored_at >= later.authored_at }
   AND NOT EXISTS { MATCH (t)<-[:SUBTASK_OF]-(:Task) }
 WITH t, done, f, later ORDER BY later.authored_at
 WITH t, done, f, collect({sha: later.sha, date: toString(later.authored_at), subject: later.subject}) AS changes
@@ -51,7 +51,7 @@ OPTIONAL MATCH (t)-[:COVERS]->(req:Requirement)
 WITH s, t, r, done, collect({key: req.key, text: coalesce(req.title, '') + ' ' + coalesce(req.text, '')}) AS reqs
 OPTIONAL MATCH (f2:File {path: $path})<-[:TOUCHED]-(later:Commit)
 WHERE done IS NOT NULL AND later.authored_at > done.authored_at
-  AND NOT EXISTS { MATCH (later)-[:TOUCHED]->(:File {path: s.path + '/tasks.md'}) }
+  AND NOT EXISTS { MATCH (rev:Commit)-[:REVISITED]->(t) WHERE rev.authored_at >= later.authored_at }
 WITH t, r, done, reqs, later ORDER BY later.authored_at
 WITH t, r, done, reqs, [x IN collect({sha: later.sha, date: toString(later.authored_at), subject: later.subject})
                          WHERE x.sha IS NOT NULL] AS changes

@@ -138,11 +138,12 @@ BitaBu and one without, and read from the app's usage meter (2026-12-01, commit 
 | Question | Without BitaBu | With BitaBu |
 |---|---:|---:|
 | "What applies to this file before I change it?" — whole context | 97,009 tokens, 12 turns | 91,107 (−6%), 8 turns |
-| "Which done tasks have code that changed after?" — whole context | 127,643 tokens, 19 turns | 92,259 (−28%), 4 turns |
+| "Which done tasks have code that changed after?" — whole context | 127,643 tokens, 19 turns | 82,586 (−35%), 3 turns |
 
-On the first question both answers were equally good; BitaBu went there directly. On the second, BitaBu answered in
-4 turns instead of 19, and each side found tasks the other missed — which showed that BitaBu's rule for "nobody
-reviewed the task" was too coarse (being fixed). Most of the context is fixed (system prompt, tools) and the agent
+On the first question both answers were equally good; BitaBu went there directly. On the second, the first run showed
+that BitaBu's rule for "nobody reviewed the task" was too coarse (it missed tasks the other chat found); after the fix
+— a task counts as reviewed only when a commit changed its own lines — BitaBu found all of them but one, in 3 turns
+instead of 19. Most of the context is fixed (system prompt, tools) and the agent
 still reads the code to verify, so the saving depends on the question. `bitabu measure` gives a per-file upper bound (everything
 an agent could read about a file against `context_for`: about 83,000 vs 2,000 tokens on the five most changed files,
 characters ÷ 4; see [`docs/measurements/`](docs/measurements/)). When a chat starts, the session-start hook adds a

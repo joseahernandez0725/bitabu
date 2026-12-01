@@ -10,6 +10,7 @@ The Markdown files stay the source of truth; this only derives facts:
 - (:Doc|Task)-[:MENTIONS]->(:File)             paths written in the text
 - (:Doc)-[:LAST_CHANGED_IN]->(:Commit)          newest commit that touched the doc
 - (:Task)-[:COMPLETED_IN]->(:Commit)            the commit that ticked its box
+- (:Commit)-[:REVISITED]->(:Task)              a commit that changed the task's own lines in tasks.md
 - (:Task)-[:IMPLEMENTED_IN {via_commit, via_mention, shared}]->(:File)
 
 Every :File path uses the same form as git-to-graph: "<checkout>/<git path>".
@@ -232,6 +233,53 @@ def completions(repo: Path, tasks_path: str) -> list[tuple[str, str]]:
     return list(done.items())
 
 
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def task_spans(text: str) -> list[tuple[int, int, str]]:
+    """(first line, last line, task number), 1-based: a task's own lines run until the next task or heading."""
+    lines = text.splitlines()
+    spans, cur, start = [], None, 0
+    for i, line in enumerate(lines, 1):
+        m = TASK_LINE.match(line)
+        if m or line.startswith("#"):
+            if cur:
+                spans.append((start, i - 1, cur))
+            cur, start = (m.group(3), i) if m else (None, 0)
+    if cur:
+        spans.append((start, len(lines), cur))
+    return spans
+
+
+def _tasks_in(spans: list[tuple[int, int, str]], first: int, count: int) -> set[str]:
+    if count == 0:            # pure insertion or deletion: the line it sits after
+        first, count = max(first, 1), 1
+    last = first + count - 1
+    return {n for a, b, n in spans if a <= last and first <= b}
+
+
+def revisits(repo: Path, tasks_path: str) -> list[tuple[str, str]]:
+    """(commit sha, task number) for every commit that changed that task's own lines in tasks.md.
+
+    Editing tasks.md for other tasks is not a review of this one (found in a paired measurement)."""
+    shas = git(repo, "log", "--no-merges", "--format=%H", "--", tasks_path).split()
+    out: list[tuple[str, str]] = []
+    for sha in shas:
+        new_spans = task_spans(git(repo, "show", f"{sha}:{tasks_path}"))
+        old_text = subprocess.run(["git", "-C", str(repo), "show", f"{sha}^:{tasks_path}"], capture_output=True,
+                                  text=True, encoding="utf-8", errors="replace")
+        old_spans = task_spans(old_text.stdout) if old_text.returncode == 0 else []
+        touched: set[str] = set()
+        diff = git(repo, "show", sha, "--format=", "-U0", "--no-color", "--", tasks_path)
+        for line in diff.splitlines():
+            h = HUNK.match(line)
+            if h:
+                a, b, c, d = (int(x) if x is not None else 1 for x in h.groups())
+                touched |= _tasks_in(old_spans, a, b) | _tasks_in(new_spans, c, d)
+        out += [(sha, n) for n in sorted(touched)]
+    return out
+
+
 # --------------------------------------------------------------------------- indexing
 @dataclass
 class Index:
@@ -241,6 +289,7 @@ class Index:
     docs: int = 0
     mentions: int = 0
     completed_in: int = 0
+    revisited: int = 0
     implemented_in: int = 0
 
 
@@ -357,6 +406,10 @@ def index_repo(db: Relate, repo: Path, history: list[GitCommit]) -> Index:
             "UNWIND $rows AS row MATCH (t:Task {key: row.task}) "
             "MATCH (c:Commit {sha: row.sha}) MERGE (t)-[:COMPLETED_IN]->(c)",
             [{"task": f"{name}/{n}", "sha": sha} for n, sha in done])
+        stats.revisited += db.write_rows(
+            "UNWIND $rows AS row MATCH (t:Task {key: row.task}) "
+            "MATCH (c:Commit {sha: row.sha}) MERGE (c)-[:REVISITED]->(t)",
+            [{"task": f"{name}/{n}", "sha": sha} for sha, n in revisits(repo, tasks_path) if n in tasks])
         impl = []
         for n, sha in done:
             if n not in leaves:
