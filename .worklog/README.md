@@ -1,7 +1,7 @@
 # .worklog — the project's log
 
 What cannot be derived from the code lives here: decisions and why, pitfalls, hand-overs and stages.
-Everything that can be derived (files, commits, specs, mentions) is rebuilt by `ow build` and is not stored here.
+Everything that can be derived (files, commits, specs, mentions) is rebuilt by `bitabu build` and is not stored here.
 
 ## Rules
 

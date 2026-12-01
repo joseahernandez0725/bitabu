@@ -1,4 +1,4 @@
-"""`ow build`: derive the whole graph from the repo.
+"""`bitabu build`: derive the whole graph from the repo.
 
 Everything here can be rebuilt from the checkout, so the graph is never
 committed or synced: each machine (Linux or Windows) rebuilds its own.
@@ -16,7 +16,7 @@ from .relate_client import Relate, find_relate
 
 
 def default_graph(repo: Path) -> Path:
-    return repo / ".ow" / "graph"
+    return repo / ".bitabu" / "graph"
 
 
 def official_available() -> bool:

@@ -1,6 +1,6 @@
-"""`ow mcp`: the named tools over MCP stdio, for any agent (Claude Code, Codex, Gemini CLI, Cursor, Kiro).
+"""`bitabu mcp`: the named tools over MCP stdio, for any agent (Claude Code, Codex, Gemini CLI, Cursor, Kiro).
 
-Each call opens the graph read-only for that call only, so `ow build` can rebuild it
+Each call opens the graph read-only for that call only, so `bitabu build` can rebuild it
 between calls and hooks can read it at the same time.
 """
 from __future__ import annotations
@@ -49,7 +49,7 @@ class Server:
 
     def call(self, name: str, args: dict) -> str:
         if not self.graph.exists():
-            return f"No graph at {self.graph}. Run `ow build` in {self.repo}."
+            return f"No graph at {self.graph}. Run `bitabu build` in {self.repo}."
         with Relate(self.graph, read_only=True) as db:
             if name == "context_for":
                 return queries.format_context(queries.context_for(db, self.repo.name, args["path"]))
@@ -67,7 +67,7 @@ class Server:
         if method == "initialize":
             result = {"protocolVersion": msg.get("params", {}).get("protocolVersion", PROTOCOL),
                       "capabilities": {"tools": {}},
-                      "serverInfo": {"name": "organized-work", "version": __version__}}
+                      "serverInfo": {"name": "bitabu", "version": __version__}}
         elif method == "ping":
             result = {}
         elif method == "tools/list":

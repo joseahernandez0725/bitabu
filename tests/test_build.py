@@ -10,10 +10,10 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from organized_work import queries, specs
-from organized_work.build import build
-from organized_work.mcp_server import Server
-from organized_work.relate_client import Relate
+from bitabu import queries, specs
+from bitabu.build import build
+from bitabu.mcp_server import Server
+from bitabu.relate_client import Relate
 
 REQUIREMENTS = """\
 # Requirements Document
@@ -231,7 +231,7 @@ class QueryTests(GraphCase):
         self.assertEqual(server.handle({"jsonrpc": "2.0", "id": 3, "method": "nope"})["error"]["code"], -32601)
 
     def test_mcp_server_as_a_process(self):
-        """What an agent does: start `ow mcp`, initialize, call a tool."""
+        """What an agent does: start `bitabu mcp`, initialize, call a tool."""
         env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
         msgs = [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -240,13 +240,13 @@ class QueryTests(GraphCase):
             {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
              "params": {"name": "context_for", "arguments": {"path": "src/reminder.py"}}},
         ]
-        out = subprocess.run([sys.executable, "-m", "organized_work.cli", "--repo", str(self.repo),
+        out = subprocess.run([sys.executable, "-m", "bitabu.cli", "--repo", str(self.repo),
                               "--graph", str(self.graph), "mcp"],
                              input="".join(json.dumps(m) + "\n" for m in msgs),
                              capture_output=True, text=True, encoding="utf-8", env=env, timeout=60)
         replies = [json.loads(l) for l in out.stdout.splitlines()]
         self.assertEqual([r["id"] for r in replies], [1, 2], out.stderr)
-        self.assertEqual(replies[0]["result"]["serverInfo"]["name"], "organized-work")
+        self.assertEqual(replies[0]["result"]["serverInfo"]["name"], "bitabu")
         self.assertIn("Context for src/reminder.py", replies[1]["result"]["content"][0]["text"])
 
 

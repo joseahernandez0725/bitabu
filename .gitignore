@@ -1,5 +1,5 @@
 # Derived graph: rebuilt on every machine, never committed or synced.
-.ow/
+.bitabu/
 *.rl
 
 # Local demo material and experiments (not part of the deliverable).

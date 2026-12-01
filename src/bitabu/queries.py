@@ -193,7 +193,7 @@ def format_stale_docs(rows: list[dict], limit: int = 15) -> str:
 
 def format_context(ctx: dict, req_text: int = 4, req_chars: int = 260) -> str:
     if not ctx["known"]:
-        return f"{rel(ctx['file'])}: not in the graph (new file, or run `ow build`)."
+        return f"{rel(ctx['file'])}: not in the graph (new file, or run `bitabu build`)."
     out = [f"Context for {rel(ctx['file'])}. {NOTE}"]
     if ctx["tasks"]:
         out.append("\nTasks that implement it:")

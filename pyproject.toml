@@ -3,16 +3,17 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "organized-work"
+name = "bitabu"
 version = "0.1.0"
-description = "Specs that stay true with every commit, a log of every stage, and parallel agents that see each other. Built on Relate."
+description = "BitaBu: specs that stay true with every commit, a log of every stage, and parallel agents that see each other. Built on Relate."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
 dependencies = []
 
 [project.scripts]
-ow = "organized_work.cli:main"
+bitabu = "bitabu.cli:main"
+bi = "bitabu.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

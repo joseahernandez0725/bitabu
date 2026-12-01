@@ -1,4 +1,4 @@
-"""Command line: `ow build`, `ow stale`, `ow context`, `ow mcp`, `ow query`, `ow stats`."""
+"""Command line: `bitabu build`, `bitabu stale`, `bitabu context`, `bitabu mcp`, `bitabu query`, `bitabu stats`."""
 from __future__ import annotations
 
 import argparse
@@ -17,9 +17,9 @@ RETURN label, count(*) AS nodes ORDER BY label
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="ow", description="Organized work for AI agents, on Relate.")
+    parser = argparse.ArgumentParser(prog="bitabu", description="BitaBu: plan, record, coordinate. Organized work for AI agents, on Relate.")
     parser.add_argument("--repo", type=Path, default=Path("."), help="repository to read (default: .)")
-    parser.add_argument("--graph", type=Path, help="graph directory (default: <repo>/.ow/graph)")
+    parser.add_argument("--graph", type=Path, help="graph directory (default: <repo>/.bitabu/graph)")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     b = sub.add_parser("build", help="rebuild the graph from the repo")
@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
             serve(repo, graph)
             return 0
         if not graph.exists():
-            print(f"no graph at {graph}; run `ow build` first", file=sys.stderr)
+            print(f"no graph at {graph}; run `bitabu build` first", file=sys.stderr)
             return 2
         with Relate(graph, read_only=True) as db:
             if args.cmd == "stale":

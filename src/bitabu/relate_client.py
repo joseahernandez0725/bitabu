@@ -52,7 +52,7 @@ class Relate:
         self._request("initialize", {
             "protocolVersion": PROTOCOL,
             "capabilities": {},
-            "clientInfo": {"name": "organized-work", "version": "0.1.0"},
+            "clientInfo": {"name": "bitabu", "version": "0.1.0"},
         })
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
 

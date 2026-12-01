@@ -1,6 +1,7 @@
-# ow — organized work for AI agents (working name)
+# BitaBu — plan, record, coordinate
 
-Specs are written once and start lying. This one stays true with every commit, keeps a log of every stage so nothing is
+_Bitácora_ is Spanish for a ship's log, from the same root as English _binnacle_, the stand that holds the compass.
+BitaBu is organized work for AI agents: specs are written once and start lying. This one stays true with every commit, keeps a log of every stage so nothing is
 forgotten, and lets multiple chats or machines work in parallel without stepping on each other.
 
 Built on [Relate](https://relatedb.ai/), the embedded graph database by Neo4j.
@@ -9,7 +10,7 @@ Built on [Relate](https://relatedb.ai/), the embedded graph database by Neo4j.
 
 ## What it does today
 
-`ow build` reads a repository and builds one graph:
+`bitabu build` reads a repository and builds one graph:
 
 - **git history**: `:File`, `:Commit`, `:Person`, `TOUCHED`, `CO_CHANGED`, `AUTHORED`, the same schema as Relate's
   `git-to-graph`. On macOS/Linux it uses the official extension; on Windows, where Relate's extensions are not
@@ -38,18 +39,18 @@ curl -sSfL https://relatedb.ai/install.sh | bash
 irm https://relatedb.ai/install.ps1 | iex
 
 relate telemetry off
-pip install -e .
+pip install -e .        # installs the `bitabu` command and its short alias `bi`
 ```
 
 ## Use
 
 ```sh
-ow build                      # graph in .ow/graph (git-ignored)
-ow stale                      # done tasks whose code changed after they were ticked, with the commit that did it
-ow stale --docs               # docs that mention code changed after the doc was last edited
-ow context src/app/job.py     # what to know before touching a file
-ow stats                      # nodes by label
-ow query "MATCH (t:Task)-[:COMPLETED_IN]->(c:Commit) RETURN t.key, c.subject LIMIT 5"
+bitabu build                      # graph in .bitabu/graph (git-ignored)
+bitabu stale                      # done tasks whose code changed after they were ticked, with the commit that did it
+bitabu stale --docs               # docs that mention code changed after the doc was last edited
+bitabu context src/app/job.py     # what to know before touching a file
+bitabu stats                      # nodes by label
+bitabu query "MATCH (t:Task)-[:COMPLETED_IN]->(c:Commit) RETURN t.key, c.subject LIMIT 5"
 ```
 
 Every warning comes with evidence: *"stopped being true in this commit"*, never *"the model thinks…"*. Whether the
@@ -57,14 +58,14 @@ text is really wrong is for the agent to read and for you to approve.
 
 ## Any agent
 
-`ow mcp` serves `context_for`, `stale_tasks` and `stale_docs` over MCP stdio, so Claude Code, Codex, Gemini CLI,
+`bitabu mcp` serves `context_for`, `stale_tasks` and `stale_docs` over MCP stdio, so Claude Code, Codex, Gemini CLI,
 Cursor or Kiro can use the same graph. For Claude Code, in the repository:
 
 ```sh
-claude mcp add ow -- ow mcp
+claude mcp add bitabu -- bitabu mcp
 ```
 
-Other agents take the same command (`ow mcp`) in their MCP settings.
+Other agents take the same command (`bitabu mcp`) in their MCP settings. `bi` is a short alias for `bitabu`.
 
 ## Tests
 
