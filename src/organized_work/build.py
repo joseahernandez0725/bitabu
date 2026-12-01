@@ -1,0 +1,57 @@
+"""`ow build`: derive the whole graph from the repo.
+
+Everything here can be rebuilt from the checkout, so the graph is never
+committed or synced: each machine (Linux or Windows) rebuilds its own.
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import gitimport, specs
+from .relate_client import Relate, find_relate
+
+
+def default_graph(repo: Path) -> Path:
+    return repo / ".ow" / "graph"
+
+
+def official_available() -> bool:
+    if sys.platform.startswith("win"):
+        return False  # Relate's extension channel serves macOS and Linux only
+    out = subprocess.run([find_relate(), "extension", "list"], capture_output=True, text=True)
+    return "git-to-graph" in out.stdout
+
+
+def run_official(repo: Path, graph: Path) -> dict:
+    """Relate's own git-to-graph, run from the folder above the checkout."""
+    subprocess.run([find_relate(), "run", "git-to-graph", repo.name, "-d", str(graph)],
+                   cwd=repo.parent, check=True)
+    return {"importer": "official git-to-graph"}
+
+
+def build(repo: Path, graph: Path | None = None, importer: str = "auto") -> dict:
+    repo = repo.resolve()
+    graph = (graph or default_graph(repo)).resolve()
+    if graph.exists():
+        shutil.rmtree(graph)
+    graph.parent.mkdir(parents=True, exist_ok=True)
+    t0 = time.perf_counter()
+    result: dict = {"repo": str(repo), "graph": str(graph)}
+
+    use_official = importer == "official" or (importer == "auto" and official_available())
+    history = gitimport.read_history(repo)
+    if use_official:
+        result |= run_official(repo, graph)
+    with Relate(graph) as db:
+        if not use_official:
+            result["importer"] = "built-in (git-to-graph schema)"
+            result["git"] = gitimport.import_history(db, repo)
+        t1 = time.perf_counter()
+        idx = specs.index_repo(db, repo, history)
+        result["index"] = vars(idx)
+        result["seconds"] = {"git": round(t1 - t0, 2), "index": round(time.perf_counter() - t1, 2)}
+    return result

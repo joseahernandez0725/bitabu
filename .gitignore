@@ -1,0 +1,14 @@
+# Derived graph: rebuilt on every machine, never committed or synced.
+.ow/
+*.rl
+
+# Local demo material and experiments (not part of the deliverable).
+demo/
+paso0-resultados.md
+
+# Python
+__pycache__/
+*.egg-info/
+.venv/
+build/
+dist/
