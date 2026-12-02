@@ -1,13 +1,18 @@
-# BitaBu — plan, record, coordinate
+# BitaBu
+
+**Your AI agents forget what was decided, work from a spec that stopped being true weeks ago, and step on each other.
+BitaBu keeps a living spec, a stage log and a session board in a [Relate](https://relatedb.ai/) graph, so every chat
+starts from what is actually true.**
 
 [![CI](https://github.com/joseahernandez0725/organized-work/actions/workflows/ci.yml/badge.svg)](https://github.com/joseahernandez0725/organized-work/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-_Bitácora_ is Spanish for a ship's log, from the same root as English _binnacle_, the stand that holds the compass.
-BitaBu is organized work for AI agents: specs are written once and start lying. This one stays true with every commit, keeps a log of every stage so nothing is
-forgotten, and lets multiple chats or machines work in parallel without stepping on each other.
-
-Built on [Relate](https://relatedb.ai/), the embedded graph database by Neo4j.
+- **Plan:** it tells you which done tasks and which docs stopped matching the code, with the commit that did it, and
+  lets an agent propose the new wording for you to approve.
+- **Record:** decisions, pitfalls and stages live in the repository, one file each, and reach the agent exactly when
+  it touches the file they are about.
+- **Coordinate:** chats working at the same time see each other, and editing a file another chat holds stops once and
+  asks you first.
 
 ## Try it in 2 minutes
 
@@ -41,6 +46,25 @@ Tasks:
 ```
 
 Task 4 changed too, but the same commit revised the task's own lines in the spec, so it is not reported.
+
+## Results
+
+Measured on 2026-12-01 with real agents: the same question asked in two fresh Claude Code chats on two identical copies
+of a sample repository, one with BitaBu and one without, and read from the app's usage meter (whole context of the
+chat). Sample repo: ContentBu at commit `a1ed652`, the author's earlier project, which is private; the mechanics are
+reproducible with `bitabu demo`, the token numbers are not.
+
+| Question | Without BitaBu | With BitaBu |
+|---|---:|---:|
+| "What applies to this file before I change it?" | 97,009 tokens, 12 turns | 91,107 (−6%), 8 turns |
+| "Which done tasks have code that changed after?" | 127,643 tokens, 19 turns | 82,586 (−35%), 3 turns |
+
+On the first question both answers were equally good; BitaBu got there directly. On the second, BitaBu answered in 3
+turns instead of 19 and found every task the other chat found but one. Most of a chat's context is fixed (system
+prompt, tools) and an agent still reads the code to verify, so the saving depends on the question. `bitabu measure`
+gives a per-file upper bound — everything an agent could read about a file against the `context_for` answer — of about
+83,000 against 2,000 tokens (about 42×, characters ÷ 4) on the five most changed files; that is a ceiling, not what
+happens in a chat. Details, setup and how to reproduce: [`docs/measurements/`](docs/measurements/).
 
 ## Why a graph (and why Relate)
 
@@ -107,99 +131,88 @@ which merges cleanly; Relate's own Markdown mode was tried first and conflicted 
 The board of chats and claims is the one piece outside the graph: many short-lived hooks write it at once, and a Relate
 store admits one writer, so it is a small file in the git common directory.
 
-## What it does today
+## The three pillars
 
-`bitabu build` reads a repository and builds one graph:
+### Plan: a spec that stays true
 
-- **git history**: `:File`, `:Commit`, `:Person`, `TOUCHED`, `CO_CHANGED`, `AUTHORED`, the same schema as Relate's
-  `git-to-graph`. On macOS/Linux it uses the official extension; on Windows, where Relate's extensions are not
-  available, a built-in importer writes the same graph. **Same repo, same graph, on Linux and Windows.**
-- **specs** in the requirements → design → tasks shape: `:Spec`, `:Requirement` (with acceptance criteria), `:Task`,
-  and which requirements each task covers.
-- **docs**: every Markdown file, which files it mentions, and the last commit that changed it.
-- **links**: the commit that ticked each task's box, and the files that implement it.
-
-The Markdown files stay the source of truth. The graph is derived, rebuilt on each machine, and never committed.
-
-## Changing what a spec says
-
-When the code moved on, the spec can follow — but never on its own. The agent proposes new wording for one
-requirement or task (MCP: `spec_item`, then `propose_spec_change`), with the reason and the commit that made the old
-text untrue. You decide:
+`bitabu build` derives one graph from the repository: git history, specs in the requirements → design → tasks shape,
+every Markdown doc and the files it mentions, the commit that ticked each task, and the files that implement it. The
+Markdown files stay the source of truth; the graph is rebuilt on each machine and never committed.
 
 ```sh
-bitabu spec pending           # each proposal: target, evidence commit, why, - old / + new
-bitabu spec apply <id>        # edits the .md (only if the old text is still there exactly) and confirms
-bitabu spec reject <id>       # turns it down; the spec is not touched
+bitabu stale              # done tasks whose code changed after they were ticked, grouped by the commit that did it
+bitabu stale --docs       # docs that mention code changed after the doc was last edited
+bitabu context <file>     # before editing: pitfalls, decisions, tasks, requirements, docs, recent commits
 ```
 
-Applying changes only that wording, keeps the file's line endings, and leaves a `change` entry in the log, so the
-commit carries both the new spec text and why it changed.
+A task counts as reviewed only when a commit changes its own lines in `tasks.md`. When the code moved on, the spec can
+follow, but never on its own: an agent proposes new wording (`propose_spec_change`), with the reason and the evidence
+commit, and you decide with `bitabu spec apply <id>` (it edits only that wording, and only if it is still there
+exactly) or `bitabu spec reject <id>`.
 
-## The log
+### Record: a log of every stage
 
-What cannot be derived from the code (decisions and why, pitfalls, hand-overs, stages) lives in `.worklog/`, one
-Markdown file per entry. `bitabu build` loads it into the graph, so `context_for` puts the pitfalls and decisions of a
-file in front of the agent before it edits.
+What cannot be derived from the code — decisions and why, pitfalls, hand-overs, stages — lives in `.worklog/`, one
+Markdown file per entry, so two machines never conflict in git. **The agent proposes, the code verifies, the person
+approves:** every entry is born `proposed`, there is no confirm tool over MCP, and entries are never edited (a change
+of mind is a new entry with `supersedes`).
 
 ```sh
-bitabu log check              # ids, paths (following git renames), links, states; exit 1 on errors
-bitabu log check --verbose    # also each note: renamed paths it followed, snapshots citing superseded entries
-bitabu log list --stage STAGE_02 --type pitfall
 bitabu log propose decision "One open period per client" --why "Two confuse the client" --affects src/job.py
-bitabu log pending            # what is waiting for your approval
-bitabu log confirm <id>       # approve (the full id or its unique topic)
+bitabu log confirm <id>   # a person's step
+bitabu stage close        # 1st run drafts the stage document from the log and git; 2nd run checks it and closes
 ```
 
-**The agent proposes, the code verifies, the person approves.** Agents record decisions and pitfalls with the MCP
-tools `propose_decision` and `propose_pitfall`; the code fills in the id, date, machine, open stage and folder, and
-refuses a path that does not exist or a link to an entry that is not in force. Every entry is born `proposed`, and
-there is no confirm tool over MCP: only a person confirms. Entries are never edited; a change of mind is a new entry
-with `supersedes`.
+`bitacora` is an alias of `log`. This repository is documented with its own log from the first day: see
+[`.worklog/`](.worklog/README.md) and [`docs/stages/`](docs/stages/).
 
-`bitacora` is an alias of `log`: Spanish for a ship's log, where the name BitaBu comes from.
+### Coordinate: parallel chats that see each other
 
-## Parallel chats
-
-Several chats (or agents) can work in the same repository on one machine, each ideally in its own git worktree.
-BitaBu keeps a board of who is working and which files each one holds, shared by all the worktrees of the repository
-and never committed (`<git-common-dir>/bitabu/sessions.json`).
+Several chats can work in the same repository on one machine, ideally one git worktree each. BitaBu keeps a board of
+who is working and which files each one holds, shared by every worktree and never committed.
 
 ```sh
-bitabu hooks install          # Claude Code: session start, before/after editing a file, session end
-bitabu claims                 # active chats and what each one holds
-bitabu claim "Tuesday reminder" src/job.py   # take files for a task (agents: MCP tool `claim`)
+bitabu hooks install      # Claude Code: session start, before and after editing a file, session end
+bitabu claim "Receipts" src/receipts.py
+bitabu claims
 ```
 
-- When a chat starts, it is told its session id and who else is working.
-- Editing a file makes the chat hold it. If another chat edits a file someone holds, **you are asked first**: a warning,
-  not a lock.
-- Closing a chat, or 30 minutes of silence, releases its files.
+A chat that starts is told its session id, who else is working and what changed since the last chat on this machine
+(`since_last_sync`). Editing a file makes the chat hold it; if another chat then tries to edit it, that edit is stopped
+once with the reason, and goes through if it is made again after you agree: a warning, not a lock. Closing a chat, or
+30 minutes of silence, releases its files. Chats on other machines learn through git and the log, not in real time.
 
-Until the package is installed, hooks can call `python scripts/bitabu_dev.py` (`bitabu hooks install --command
-"python /path/to/scripts/bitabu_dev.py"`).
+## Commands and MCP tools
 
-## Stages
+| Command | What it does |
+|---|---|
+| `bitabu demo [folder]` | Creates the invented sample repository and builds its graph |
+| `bitabu build` | Rebuilds the graph (official `git-to-graph` on Linux/macOS, built-in importer on Windows) |
+| `bitabu stale [--docs]` | Tasks or docs that stopped matching the code, with the commit that caused it |
+| `bitabu context <file>` | What to know before touching a file |
+| `bitabu sync` | What changed since the last chat on this machine |
+| `bitabu spec show / propose / pending / apply / reject` | Read and change the wording of a requirement or task |
+| `bitabu log check / list / propose / pending / confirm` | The log (alias `bitacora`); `check` exits 1 on errors |
+| `bitabu stage open / status / close` | Stages and their documents |
+| `bitabu claim / release / claims` | The board of parallel chats |
+| `bitabu hooks install`, `bitabu hook <event>` | Claude Code hooks |
+| `bitabu measure` | Per-file upper bound of tokens: today's reading against `context_for` |
+| `bitabu query "<cypher>"`, `bitabu stats` | Read-only Cypher on the graph; nodes by label |
+| `bitabu mcp` | The MCP server for any agent |
 
-A stage is a stretch of work with a goal. While it is open, every new entry is tagged with it; when it closes, BitaBu
-drafts the stage document from the log and git, and you finish it.
+`bi` is a short alias for `bitabu`.
 
-```sh
-bitabu stage open STAGE_04A "Hooks for Claude Code"
-bitabu stage status           # entries, commits and files so far; ready to close?
-bitabu stage close            # 1st run: drafts docs/stages/STAGE_04A-….md from the log and git
-                              # you review it and add what only you know
-bitabu stage close            # 2nd run: checks the document (ids, paths) and closes the stage
-```
+| MCP tool | For the agent |
+|---|---|
+| `since_last_sync` | What changed since the last chat on this machine |
+| `context_for` | Before editing a file |
+| `stale_tasks`, `stale_docs` | What stopped being true, with its commit |
+| `spec_item`, `propose_spec_change` | Read a requirement or task; propose new wording (a person applies it) |
+| `propose_decision`, `propose_pitfall` | Record a decision or pitfall (a person confirms it) |
+| `claim`, `release`, `claims` | Take files for a task; see who holds what |
 
-A stage with proposed entries does not close, and the document of a closed stage is never edited: if a decision changes
-later, `bitabu log check` warns that the document cites a superseded entry.
-
-## The project's own log
-
-This repository uses its own format from day one: [`.worklog/`](.worklog/README.md) holds decisions, pitfalls,
-hand-overs and stages (one file per entry, never edited, born `proposed`), and [`docs/stages/`](docs/stages/) holds the
-snapshot written when each stage closed.
+For Claude Code: `claude mcp add bitabu -- bitabu mcp`. Other agents take the same command in their MCP settings; it is
+tested with Claude Code.
 
 ## Install
 
@@ -208,60 +221,48 @@ Requirements: Python 3.10+, git, and the `relate` CLI.
 ```sh
 # Relate (macOS/Linux)
 curl -sSfL https://relatedb.ai/install.sh | bash
+relate extension install git-to-graph
 # Relate (Windows PowerShell)
 irm https://relatedb.ai/install.ps1 | iex
 
 relate telemetry off
-pip install -e .        # installs the `bitabu` command and its short alias `bi`
+pip install -e .          # from this repository: the `bitabu` command and its alias `bi`
 ```
 
-## Use
+## Platforms
 
-```sh
-bitabu build                      # graph in .bitabu/graph (git-ignored)
-bitabu stale                      # done tasks whose code changed after they were ticked, with the commit that did it
-bitabu stale --docs               # docs that mention code changed after the doc was last edited
-bitabu context src/app/job.py     # what to know before touching a file
-bitabu sync                       # what changed since the last chat on this machine (since_last_sync)
-bitabu measure                    # dated token measurement: today's reading vs context_for, per file
-bitabu stats                      # nodes by label
-bitabu query "MATCH (t:Task)-[:COMPLETED_IN]->(c:Commit) RETURN t.key, c.subject LIMIT 5"
-```
+- **Linux and macOS:** `bitabu build` uses Relate's official `git-to-graph` extension. Linux is tested in CI on every
+  push (Python 3.10 and 3.12), including `bitabu demo`; macOS uses the same path but is not in CI.
+- **Windows:** Relate's extension channel serves macOS and Linux only, so BitaBu includes an importer that writes the
+  same schema; it is the path used during development. Same repository, same graph, on every platform.
 
-Every warning comes with evidence: *"stopped being true in this commit"*, never *"the model thinks…"*. Whether the
-text is really wrong is for the agent to read and for you to approve.
+## Built during the hackathon
 
-**Measured with real agents.** The same question ("what applies to this file before I change it, and what stopped
-being true?") was asked in two fresh Claude Code chats on two identical copies of the sample repository, one with
-BitaBu and one without, and read from the app's usage meter (2026-12-01). Sample repo: ContentBu at commit `a1ed652`,
-the author's earlier project, which is private; the mechanics are reproducible with `bitabu demo`, the token numbers
-are not.
+Everything in this repository was written during the submission period, starting on 2026-11-30. The history shows it:
+every stage has its own document in `docs/stages/` and its log entries in `.worklog/`.
 
-| Question | Without BitaBu | With BitaBu |
-|---|---:|---:|
-| "What applies to this file before I change it?" — whole context | 97,009 tokens, 12 turns | 91,107 (−6%), 8 turns |
-| "Which done tasks have code that changed after?" — whole context | 127,643 tokens, 19 turns | 82,586 (−35%), 3 turns |
+Prior work that is **not** part of this project:
+- **ContentBu**, the author's earlier project, was used only as a sample repository for the measurements, cloned
+  read-only at commit `a1ed652`. No code or file from it is included here.
 
-On the first question both answers were equally good; BitaBu went there directly. On the second, the first run showed
-that BitaBu's rule for "nobody reviewed the task" was too coarse (it missed tasks the other chat found); after the fix
-— a task counts as reviewed only when a commit changed its own lines — BitaBu found all of them but one, in 3 turns
-instead of 19. Most of the context is fixed (system prompt, tools) and the agent
-still reads the code to verify, so the saving depends on the question. `bitabu measure` gives a per-file upper bound (everything
-an agent could read about a file against `context_for`: about 83,000 vs 2,000 tokens on the five most changed files,
-characters ÷ 4; see [`docs/measurements/`](docs/measurements/)). When a chat starts, the session-start hook adds a
-short `since_last_sync` summary.
+## AI use
 
-## Any agent
+BitaBu was built with Claude Code as a pair programmer; commits are co-authored. The design decisions, the measurements
+and the review of every stage were done by the author. BitaBu itself does not call any AI model: it is a plain Python
+tool that AI agents use through its CLI, hooks and MCP server.
 
-`bitabu mcp` serves `since_last_sync`, `context_for`, `stale_tasks`, `stale_docs`, `spec_item`,
-`propose_spec_change`, `propose_decision`, `propose_pitfall`, `claim`, `release` and `claims` over MCP stdio, so
-Claude Code, Codex, Gemini CLI, Cursor or Kiro can use the same graph. For Claude Code, in the repository:
+## What we got wrong
 
-```sh
-claude mcp add bitabu -- bitabu mcp
-```
-
-Other agents take the same command (`bitabu mcp`) in their MCP settings. `bi` is a short alias for `bitabu`.
+- **The first token measurement was invalid.** Both copies of the sample repository sat inside this project's folder,
+  whose `.mcp.json` also gave the "without BitaBu" chat the BitaBu tools. The round was discarded and repeated with
+  copies outside any configured folder.
+- **"Nobody reviewed the task" was too coarse.** Any edit of a spec's `tasks.md` counted as reviewing every task in it,
+  so BitaBu missed tasks that a chat without BitaBu found. Measuring showed it; now a task is reviewed only when a
+  commit changes its own lines.
+- **A warning nobody saw.** The first version of the edit hook answered "ask"; in Claude Code's auto permission mode
+  that is resolved silently. It now stops the edit once and tells the agent why.
+- **An estimate that flattered us.** The first token figure was "42× fewer"; real chats gave −6% and −35%. The README
+  reports the measured numbers and keeps 42× only as an upper bound.
 
 ## Tests
 
@@ -269,7 +270,13 @@ Other agents take the same command (`bitabu mcp`) in their MCP settings. `bi` is
 python -m unittest discover -s tests
 ```
 
-The tests build a tiny invented repository on the fly; no real project data is used.
+More than 60 tests; they build small invented repositories on the fly, and one of them runs the Cypher queries shown
+above from this README. No real project data is used.
+
+## The name
+
+_Bitácora_ is Spanish for a ship's log, from the same root as English _binnacle_, the stand that holds the compass:
+the plan ahead and the record behind, kept together.
 
 ## License
 
