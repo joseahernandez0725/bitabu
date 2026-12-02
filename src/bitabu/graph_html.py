@@ -133,7 +133,7 @@ const info = {
 };
 
 // ------------------------------------------------------------------ look
-const col = n => n.t === 'project' ? '#F1EFE8' : n.t === 'team' ? (isActive(n.team) ? '#1D9E75' : '#5F5E5A')
+const col = n => n.t === 'project' ? '#F1EFE8' : n.t === 'team' ? (isActive(n.team) ? '#2FC46B' : '#1E7A44')   // teams are green: bright when active (< 5 min), dark when idle
   : n.t === 'stage' ? (n.stage.status === 'open' ? '#7F77DD' : '#534AB7')
   : n.t === 'task' ? (n.task.status === 'stale' ? '#E24B4A' : n.task.status === 'closed' ? '#5F5E5A' : '#639922') : '#888780';
 const size = n => ({project:8 * 1.1, team:4.2 * 1.1, stage:2.5, task:1.6, commits:1.1})[n.t];
