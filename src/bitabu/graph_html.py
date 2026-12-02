@@ -166,7 +166,7 @@ wrap.addEventListener('auxclick', e => { if(e.button === 1) e.preventDefault(); 
 wrap.addEventListener('contextmenu', e => e.preventDefault());
 function show(n){ panel.className = (n.t === 'project' || n.t === 'commits') ? 'wide' : ''; panel.style.display = 'block'; panel.innerHTML = info[n.t](n); panel.scrollTop = 0; }
 
-const G = ForceGraph3D()(document.getElementById('g')).width(wrap.clientWidth).height(wrap.clientHeight)
+const G = ForceGraph3D({controlType: 'orbit'})(document.getElementById('g'))   // orbit: each button maps to an action, and the tree stays upright.width(wrap.clientWidth).height(wrap.clientHeight)
   .backgroundColor('#0b0d12').showNavInfo(false).enableNodeDrag(false)
   .nodeRelSize(3).nodeVal(size).nodeColor(col).nodeOpacity(1).nodeResolution(16)
   .linkColor(l => l.multi ? '#AFA9EC' : 'rgba(255,255,255,0.28)').linkWidth(l => l.multi ? .6 : 0).linkOpacity(.55)
@@ -183,8 +183,11 @@ G.nodeThreeObjectExtend(true).nodeThreeObject(n => {
   n.__sprite = s; return s; });
 G.d3Force('charge').strength(n => n.t === 'task' ? -320 : -140); G.d3Force('link').distance(l => (l.target.t || '') === 'task' ? 40 : 28);
 const ctl = G.controls();
+// OrbitControls: event.button 0/1/2 -> mouseButtons.LEFT/MIDDLE/RIGHT -> THREE.MOUSE action (ROTATE 0, DOLLY 1, PAN 2).
+// Left rotates, wheel pressed and right button move the view, the wheel zooms. (TrackballControls compares
+// event.button with these values instead, which made the right button zoom and the wheel button do nothing.)
 if(ctl && ctl.mouseButtons){ ctl.mouseButtons.LEFT = 0; ctl.mouseButtons.MIDDLE = 2; ctl.mouseButtons.RIGHT = 2; }
-if(ctl){ ctl.zoomSpeed = 1.2; ctl.panSpeed = 0.6; }
+if(ctl){ ctl.zoomSpeed = 1.2; ctl.panSpeed = 1.0; ctl.screenSpacePanning = true; }   // pan moves up, down, left and right on screen
 let refit = true;   // frame the camera once the layout settles, at start and after every expand or collapse
 G.onEngineStop(() => { if(refit){ G.zoomToFit(600, 50); refit = false; } });
 function frameSoon(){ [1200, 2600].forEach(ms => setTimeout(() => G.zoomToFit(0, 50), ms)); }   // also if the engine event is late
