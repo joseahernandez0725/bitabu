@@ -157,10 +157,14 @@ def collect(repo: Path, graph: Path, now: float | None = None) -> dict:
                    if rel(a["file"]) in files]
         docs = [rel(d) for d, r in stale_docs.items() if any(rel(f["file"]) in files for f in r["files"])]
         holder = next((claims[f] for f in files if f in claims), None)
+        holder_session = board["sessions"].get(holder["session"], {}) if holder else {}
         task_rows.append({"key": key, "title": t["title"], "status": status, "stale_since": since, "files": files,
                           "entries": _unique(entries), "stale_docs": sorted(set(docs)),
                           "claimed_by": coord.label(board, holder["session"]) if holder else "",
-                          "claim_task": holder["task"] if holder else ""})
+                          "claim_task": holder["task"] if holder else "",
+                          # the team holding it and when that chat last acted (UTC): the view pulses if < 5 min
+                          "claim_team": f"{me} @ {holder_session.get('machine', '?')}" if holder else "",
+                          "claim_last": _iso(holder_session.get("seen", 0.0)) if holder_session.get("seen") else ""})
 
     # ------------------------------------------------------------------ log
     current = [e for e in wl.entries.values() if wl.current(e.id) and e.type in ("decision", "pitfall", "handover")]

@@ -1,12 +1,17 @@
 """`bitabu graph --html`: one self-contained HTML file that shows the project as a 3D tree.
+`bitabu graph --serve`: the same page on localhost, refreshed every 5 seconds.
 
 Read-only: it confirms, edits and claims nothing. Every value comes from `view_data.collect`;
 the 3D libraries (three.js, three-spritetext, 3d-force-graph, all MIT) are bundled in
 `bitabu/vendor/` and inlined, so the file opens with a double click and no network.
+On this machine the live page is real time; other machines show up when they push and you pull.
 """
 from __future__ import annotations
 
 import json
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import view_data
@@ -19,11 +24,12 @@ def _script(text: str) -> str:
     return "<script>\n" + text.replace("</script", "<\\/script") + "\n</script>"
 
 
-def render(data: dict) -> str:
+def render(data: dict, live: bool = False) -> str:
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     libs = "\n".join(_script((VENDOR / name).read_text(encoding="utf-8")) for name in LIBS)
     # data before libraries: never search 1.3 MB of bundled JavaScript for a placeholder
     return (TEMPLATE.replace("__TITLE__", _escape(data["project"]))
+            .replace("__LIVE__", "true" if live else "false")
             .replace("__DATA__", payload)
             .replace("__LIBS__", libs))
 
@@ -31,6 +37,57 @@ def render(data: dict) -> str:
 def write(repo: Path, graph: Path, out: Path) -> Path:
     out.write_text(render(view_data.collect(repo, graph)), encoding="utf-8", newline="\n")
     return out
+
+
+# --------------------------------------------------------------------------- bitabu graph --serve
+class LiveData:
+    """What `--serve` answers: the board is read on every request (cheap); the graph is rebuilt only when HEAD moves."""
+
+    def __init__(self, repo: Path, graph: Path, rebuild=None):
+        self.repo, self.graph = repo.resolve(), graph
+        self.rebuild = rebuild           # callable(repo, graph); None: never rebuild (tests)
+        self.lock = threading.Lock()
+        self.built_head = _head(self.repo) if graph.exists() else ""
+
+    def data(self) -> dict:
+        with self.lock:                  # one rebuild at a time; readers wait instead of reading a half-built graph
+            head = _head(self.repo)
+            if self.rebuild and (head != self.built_head or not self.graph.exists()):
+                self.rebuild(self.repo, self.graph)
+                self.built_head = head
+            return view_data.collect(self.repo, self.graph)
+
+
+def _head(repo: Path) -> str:
+    return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+
+def make_server(live: LiveData, port: int = 8770) -> ThreadingHTTPServer:
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            path = self.path.split("?", 1)[0]
+            try:
+                if path in ("/", "/graph.html"):
+                    body, kind = render(live.data(), live=True).encode("utf-8"), "text/html; charset=utf-8"
+                elif path == "/data.json":
+                    body, kind = json.dumps(live.data(), ensure_ascii=False).encode("utf-8"), "application/json"
+                else:
+                    self.send_error(404)
+                    return
+            except Exception as exc:  # keep serving; the page shows the server as not reachable
+                self.send_error(500, str(exc)[:200])
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):   # quiet: one poll every 5 s per open page
+            pass
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
 def _escape(text: str) -> str:
@@ -50,6 +107,8 @@ html,body{margin:0;background:#0b0d12;height:100%}
 #wrap{position:relative;height:100vh;background:#0b0d12;overflow:hidden;font-family:var(--sans)}
 #bar{position:absolute;top:0;left:0;right:0;display:flex;gap:6px;align-items:center;padding:8px 10px;z-index:3;flex-wrap:wrap;background:rgba(11,13,18,.85);border-bottom:.5px solid rgba(255,255,255,.08)}
 #bar button{font-size:12px;height:26px;padding:0 9px;background:transparent;color:#d6d6d6;border:.5px solid rgba(255,255,255,.25);border-radius:6px;cursor:pointer}
+#bar input{font-size:12px;height:26px;padding:0 9px;width:150px;background:transparent;color:#d6d6d6;border:.5px solid rgba(255,255,255,.25);border-radius:6px}
+#toast{position:absolute;left:50%;bottom:30px;transform:translateX(-50%);background:rgba(244,180,0,.92);color:#111;font-size:12px;padding:5px 12px;border-radius:6px;z-index:3;display:none}
 #bar button.on{background:rgba(55,138,221,.25);border-color:#378ADD;color:#cfe4fb}
 #panel{position:absolute;right:10px;top:50px;width:250px;max-height:72vh;overflow:auto;background:rgba(20,23,30,.95);border:.5px solid rgba(255,255,255,.12);border-radius:10px;padding:10px 12px;color:#ddd;font-size:12px;line-height:1.55;z-index:3;display:none}
 #panel.wide{width:320px}
@@ -66,6 +125,7 @@ html,body{margin:0;background:#0b0d12;height:100%}
 <div id="bar">
 <span style="font-size:12px;color:#9aa;font-family:var(--mono)">bitabu graph · __TITLE__</span>
 <span style="flex:1"></span>
+<input id="q" placeholder="Search task or stage">
 <button id="bNames">Names: auto</button>
 <button id="bDim">2D</button>
 <button id="bAll">Expand all</button>
@@ -74,13 +134,15 @@ html,body{margin:0;background:#0b0d12;height:100%}
 <div id="g"></div>
 <div id="panel"></div>
 <div id="st"></div>
+<div id="toast"></div>
 <div id="hint">drag: rotate · wheel: zoom · wheel pressed or right button: move · click: open / details</div>
 </div>
 __LIBS__
 <script id="bitabu-data" type="application/json">__DATA__</script>
 <script>
 (function(){
-const DATA = JSON.parse(document.getElementById('bitabu-data').textContent);
+let DATA = JSON.parse(document.getElementById('bitabu-data').textContent);
+const LIVE = __LIVE__;   // bitabu graph --serve: fetch data.json every 5 s
 const MIN = 60000, ACTIVE = 5 * MIN;
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ts = iso => iso ? Date.parse(iso) : 0;
@@ -89,17 +151,20 @@ function ago(iso){ if(!iso) return 'no activity'; const m = Math.round((Date.now
 const isActive = t => t.last && Date.now() - ts(t.last) < ACTIVE;
 
 // ------------------------------------------------------------------ nodes (levels: project, team, stage, task, commits)
-const D = [], byId = {}, kids = {};
+let D = [], byId = {}, kids = {}, stageOf = {}, orphans = 0;
 function add(n){ D.push(n); byId[n.id] = n; n.p.forEach(p => (kids[p] = kids[p] || []).push(n.id)); }
+function load(){   // (re)build the tree from DATA; the 3D objects keep their positions in nodeObj
+D = []; byId = {}; kids = {}; stageOf = {};
 add({id:'P', l:DATA.project, t:'project', p:[]});
 DATA.teams.forEach(tm => add({id:'T:' + tm.key, l:tm.key, t:'team', p:['P'], team:tm}));
-const stageOf = {};
 DATA.stages.forEach(s => { const owner = 'T:' + s.owner; if(!byId[owner]) return;
   add({id:'S:' + s.name, l:s.name.replace('STAGE_', 'Stage ') + ' · ' + s.title, t:'stage', p:[owner], stage:s});
   s.tasks.forEach(k => (stageOf[k] = stageOf[k] || []).push('S:' + s.name)); });
 DATA.tasks.forEach(k => { const ps = (stageOf[k.key] || []); if(ps.length) add({id:'K:' + k.key, l:k.key + ' · ' + k.title.replace(/`/g, ''), t:'task', p:ps, task:k}); });
 DATA.stages.forEach(s => { if(byId['S:' + s.name] && s.commits.length) add({id:'C:' + s.name, l:'Commits', t:'commits', p:['S:' + s.name], stage:s}); });
-const orphans = DATA.tasks.filter(k => !(stageOf[k.key] || []).length).length;
+orphans = DATA.tasks.filter(k => !(stageOf[k.key] || []).length).length;
+}
+load();
 
 // ------------------------------------------------------------------ panels (everything shown comes from DATA)
 const effect = e => e.effect === 'stale' ? '<span class="r">left ' + esc(e.task) + ' stale</span>'
@@ -113,7 +178,7 @@ const info = {
       (s.status === 'open' ? '<span class="g">open</span>' : '<span class="m">closed</span>') + ' · ' + esc(s.owner) + '</div>').join('') +
       (orphans ? '<div class="m" style="margin-top:6px">' + orphans + ' tasks not touched in any stage are not drawn</div>' : ''); },
   team: n => { const t = n.team; return '<b>' + esc(t.key) + '</b><br>' + (isActive(t) ? '<span class="g">active</span>' : '<span class="m">idle</span>') +
-      ' · last activity ' + ago(t.last) + (t.last ? '<br><span class="m">' + esc(new Date(t.last).toLocaleString()) + '</span>' : '') +
+      ' · last activity ' + ago(t.last) + (t.last ? '<br><span class="m">' + esc(new Date(t.last).toLocaleString()) + ' (local time)</span>' : '') +
       '<br>open chats on this machine: ' + t.chats; },
   stage: n => { const s = n.stage; return '<b>' + esc(n.l) + '</b><br>' + (s.status === 'open' ? '<span class="g">open</span>' : '<span class="m">closed</span>') +
       ' · owner: ' + esc(s.owner) + (s.others.length ? '<br>also: ' + s.others.map(esc).join(', ') : '') +
@@ -123,7 +188,8 @@ const info = {
     if(n.p.length > 1) h += '<br>in stages: ' + n.p.map(p => esc(byId[p].stage.name)).join(', ');
     k.entries.forEach(e => h += '<br>' + esc(e.type) + ': ' + esc(e.title));
     k.stale_docs.forEach(d => h += '<br>doc: ' + esc(d) + ' <span class="r">(stale)</span>');
-    if(k.claimed_by) h += '<br>claimed by ' + esc(k.claimed_by) + ' · ' + esc(k.claim_task);
+    if(k.claimed_by) h += '<br>claimed by ' + esc(k.claimed_by) + ' · ' + esc(k.claim_task) + ' · ' +
+      (claimActive(k) ? '<span class="g">working now</span>' : '<span class="m">idle ' + ago(k.claim_last) + '</span>');
     if(k.files.length) h += '<br><span class="m">files: ' + k.files.map(esc).join(', ') + '</span>';
     return h; },
   commits: n => { const s = n.stage; return '<b>Commits · ' + esc(s.name) + '</b><div class="m">' + s.commits.length + ' commits while the stage was open</div>' +
@@ -141,7 +207,10 @@ const rad = n => Math.cbrt(size(n)) * 3;
 const LEVEL = 45, Y = {project:2 * LEVEL, team:LEVEL, stage:0, task:-LEVEL, commits:-LEVEL * 1.5};   // commits: half a level below the tasks
 const TH = {project:5.5 * 1.1, team:4.2 * 1.1, stage:3.2, task:2.6, commits:2.4};
 const isUp = n => n.t === 'project' || n.t === 'team';
-const teamTxt = n => n.l + ' · ' + ago(n.team.last);
+function at(iso){ if(!iso) return ''; const d = new Date(iso), today = new Date().toDateString() === d.toDateString();
+  return today ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : d.toLocaleDateString(); }
+const teamTxt = n => n.l + ' · ' + ago(n.team.last) + (n.team.last ? ' (' + at(n.team.last) + ')' : '');
+const claimActive = k => k.claim_last && Date.now() - ts(k.claim_last) < ACTIVE;
 
 function defaultExp(){
   const teams = DATA.teams.slice().sort((a, b) => ts(b.last) - ts(a.last));
@@ -155,7 +224,9 @@ const nodeObj = {};
 function build(){
   const vis = new Set(), st = ['P'];
   while(st.length){ const k = st.pop(); if(vis.has(k)) continue; vis.add(k); if(exp.has(k)) (kids[k] || []).forEach(c => st.push(c)); }
-  const nodes = [...vis].map(k => { if(!nodeObj[k]){ nodeObj[k] = Object.assign({}, byId[k]); nodeObj[k].fy = Y[byId[k].t]; } return nodeObj[k]; });
+  const nodes = [...vis].map(k => { if(!nodeObj[k]){ nodeObj[k] = Object.assign({}, byId[k]); nodeObj[k].fy = Y[byId[k].t]; }
+    else { const b = byId[k]; Object.assign(nodeObj[k], {l: b.l, p: b.p, team: b.team, stage: b.stage, task: b.task}); }
+    return nodeObj[k]; });
   const links = []; nodes.forEach(n => n.p.forEach(p => { if(vis.has(p) && exp.has(p)) links.push({source:p, target:n.id, multi:n.p.length > 1}); }));
   return {nodes, links};
 }
@@ -166,7 +237,8 @@ wrap.addEventListener('auxclick', e => { if(e.button === 1) e.preventDefault(); 
 wrap.addEventListener('contextmenu', e => e.preventDefault());
 function show(n){ panel.className = (n.t === 'project' || n.t === 'commits') ? 'wide' : ''; panel.style.display = 'block'; panel.innerHTML = info[n.t](n); panel.scrollTop = 0; }
 
-const G = ForceGraph3D({controlType: 'orbit'})(document.getElementById('g'))   // orbit: each button maps to an action, and the tree stays upright.width(wrap.clientWidth).height(wrap.clientHeight)
+// orbit controls: each button maps to an action, and the tree stays upright
+const G = ForceGraph3D({controlType: 'orbit'})(document.getElementById('g')).width(wrap.clientWidth).height(wrap.clientHeight)
   .backgroundColor('#0b0d12').showNavInfo(false).enableNodeDrag(false)
   .nodeRelSize(3).nodeVal(size).nodeColor(col).nodeOpacity(1).nodeResolution(16)
   .linkColor(l => l.multi ? '#AFA9EC' : 'rgba(255,255,255,0.28)').linkWidth(l => l.multi ? .6 : 0).linkOpacity(.55)
@@ -180,7 +252,12 @@ G.nodeThreeObjectExtend(true).nodeThreeObject(n => {
   s.color = '#e8e8e8'; s.textHeight = TH[n.t]; s.fontFace = 'sans-serif';
   const off = rad(n) + s.textHeight * 0.9; s.position.y = isUp(n) ? off : -off;
   s.material.depthWrite = true; s.material.alphaTest = 0.1;      // names sit in the scene: nearer things hide farther ones
-  n.__sprite = s; return s; });
+  n.__sprite = s;
+  if(n.t !== 'task') return s;
+  const g = new THREE.Group(); g.add(s);   // a task also gets a ring, shown while someone holds it
+  const r = rad(n), ring = new THREE.Mesh(new THREE.RingGeometry(r * 1.45, r * 1.75, 40),
+    new THREE.MeshBasicMaterial({color: 0x5DCAA5, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false}));
+  ring.visible = false; g.add(ring); n.__ring = ring; return g; });
 G.d3Force('charge').strength(n => n.t === 'task' ? -320 : n.t === 'commits' ? 0 : -140);
 G.d3Force('link').distance(l => (l.target.t || '') === 'task' ? 40 : 28);
 // each stage's "Commits" sits straight below its stage: same x and z, on its own level
@@ -206,6 +283,10 @@ function draw(){
   const dmin = Math.min(...ds), span = Math.max(Math.max(...ds) - dmin, 220);   // a fixed minimum depth scale: few nodes must not look dim
   placed.forEach((n, i) => { const d = ds[i], f = 1 - 0.7 * (d - dmin) / span;
     const o = n.__threeObj; if(o && o.material){ if(!o.__own){ o.material = o.material.clone(); o.__own = 1; } o.material.color.set(col(n)).multiplyScalar(f); }
+    if(n.__ring){ const k = n.task; n.__ring.visible = !!k.claimed_by;
+      if(k.claimed_by){ n.__ring.quaternion.copy(G.camera().quaternion);   // always faces the camera
+        if(claimActive(k)){ const ph = (Date.now() % 1400) / 1400; n.__ring.scale.setScalar(1 + 1.6 * ph); n.__ring.material.opacity = 0.95 * (1 - ph); }
+        else { n.__ring.scale.setScalar(1); n.__ring.material.opacity = 0.45; } } }
     if(n.__sprite){ const want = names === 'all' || (names === 'auto' && (isUp(n) || d < 260));
       n.__sprite.visible = names !== 'off' && want; n.__sprite.material.opacity = 1 - 0.55 * (d - dmin) / span; } });
   requestAnimationFrame(draw);
@@ -227,8 +308,37 @@ bA.onclick = () => { exp = new Set(Object.keys(kids)); refit = true; G.graphData
 bC.onclick = () => { exp = defaultExp(); refit = true; G.graphData(build()); frameSoon(); bC.classList.add('on'); bA.classList.remove('on'); };
 if(/\ball\b/.test(location.hash)){   // graph.html#all: everything open and every name shown (screenshots, recordings)
   names = 'all'; bN.textContent = 'Names: all'; bN.classList.add('on'); bA.onclick(); }
-document.getElementById('st').textContent = 'generated ' + new Date(DATA.generated_at).toLocaleString() + ' · ' +
-  (n => n + (n === 1 ? ' stale task' : ' stale tasks'))(DATA.tasks.filter(k => k.status === 'stale').length) + ' · read-only';
+const stEl = document.getElementById('st'), toast = document.getElementById('toast');
+const staleCount = () => (n => n + (n === 1 ? ' stale task' : ' stale tasks'))(DATA.tasks.filter(k => k.status === 'stale').length);
+function status(){ stEl.textContent = (LIVE ? 'live · refresh 5 s · last ' + new Date().toLocaleTimeString() : 'generated ' + new Date(DATA.generated_at).toLocaleString()) +
+  ' · ' + staleCount() + ' · read-only'; }
+function relabel(){ G.graphData().nodes.forEach(n => { if(n.__sprite) n.__sprite.text = n.t === 'team' ? teamTxt(n) : n.l; }); }
+function say(text){ toast.textContent = text; toast.style.display = 'block'; clearTimeout(say.t); say.t = setTimeout(() => toast.style.display = 'none', 4000); }
+const sig = d => JSON.stringify([d.teams.map(t => [t.key, t.last, t.chats]), d.stages, d.tasks, d.log]);
+function changes(a, b){
+  const out = [], ta = Object.fromEntries(a.teams.map(t => [t.key, t])), ka = Object.fromEntries(a.tasks.map(k => [k.key, k]));
+  b.teams.forEach(t => { const o = ta[t.key]; if(!o) out.push(t.key + ' appeared'); else if(t.last !== o.last && isActive(t)) out.push(t.key + ' is working'); });
+  b.tasks.forEach(k => { const o = ka[k.key] || {}; if(k.status === 'stale' && o.status !== 'stale') out.push(k.key + ' went stale');
+    if(k.claimed_by && k.claimed_by !== o.claimed_by) out.push(k.key + ' claimed: ' + k.claim_task); });
+  return out.length ? out.join(' · ') : 'graph updated';
+}
+async function poll(){
+  try { const next = await fetch('data.json?t=' + Date.now(), {cache: 'no-store'}).then(r => r.json());
+    if(sig(next) !== sig(DATA)){ const msg = changes(DATA, next); DATA = next; load(); G.graphData(build()); say(msg); }
+  } catch(e) { stEl.textContent = 'live · server not reachable (' + e.message + ')'; return; }
+  relabel(); status(); }
+status();
+if(LIVE) setInterval(poll, 5000); else setInterval(() => { relabel(); status(); }, 30000);
+
+// search: a task or stage by name; open its branches and fly the camera to it
+document.getElementById('q').addEventListener('keydown', e => { if(e.key !== 'Enter') return;
+  const v = e.target.value.toLowerCase().trim(); if(!v) return;
+  const hit = D.find(n => (n.t === 'task' || n.t === 'stage') && n.l.toLowerCase().includes(v));
+  if(!hit){ say('no task or stage matches "' + e.target.value + '"'); return; }
+  const anc = [hit.id]; for(let i = 0; i < anc.length; i++) byId[anc[i]].p.forEach(q => { exp.add(q); anc.push(q); });
+  G.graphData(build());
+  setTimeout(() => { const n = nodeObj[hit.id]; if(n && n.x !== undefined){ const d = 70, k = 1 + d / Math.hypot(n.x, n.y, n.z || 1);
+    G.cameraPosition({x: n.x * k, y: n.y * k, z: (n.z || 1) * k + d}, n, 1200); show(n); } }, 1600); });
 })();
 </script>
 </body>

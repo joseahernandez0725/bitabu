@@ -55,12 +55,16 @@ Task 4 changed too, but the same commit revised the task's own lines in the spec
 
 ```sh
 bitabu graph --html       # writes .bitabu/graph.html: one file, opens with a double click, no network
+bitabu graph --serve      # the same view live on http://127.0.0.1:8770, refreshed every 5 s
 ```
 
-Project, teams, stages, tasks and each stage's commits, top to bottom; the stale task is red, and a task that sits in
-two stages has two lilac lines up. Click a stage or a team to open it, a task to see why it is stale and which
-decisions and pitfalls apply, the project for the log, "Commits" for each commit's effect. The view is read-only
-(`graph.html#all` opens everything with every name).
+Project, teams (amber; bright while they act), stages, tasks and each stage's commits, top to bottom; the stale task
+is red, and a task that sits in two stages has two lilac lines up. Click a stage or a team to open it, a task to see
+why it is stale and which decisions and pitfalls apply, the project for the log, "Commits" for each commit's effect;
+search a task or stage to fly to it. With `--serve`, a task someone claims gets a ring that pulses while that chat is
+active, teams show their last activity, and changes arrive as a short notice. On this machine that is real time;
+chats on other machines show up when they push and you pull. The view is read-only (`graph.html#all` opens
+everything with every name).
 
 ## Results
 
@@ -212,6 +216,7 @@ once with the reason, and goes through if it is made again after you agree: a wa
 | `bitabu claim / release / claims` | The board of parallel chats |
 | `bitabu hooks install`, `bitabu hook <event>` | Claude Code hooks |
 | `bitabu graph --html [file]` | The project as a 3D view in one offline HTML file (read-only) |
+| `bitabu graph --serve [port]` | The same view live on localhost, refreshed every 5 s |
 | `bitabu measure` | Per-file upper bound of tokens: today's reading against `context_for` |
 | `bitabu query "<cypher>"`, `bitabu stats` | Read-only Cypher on the graph; nodes by label |
 | `bitabu mcp` | The MCP server for any agent |

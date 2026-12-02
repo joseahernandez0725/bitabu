@@ -192,9 +192,11 @@ def main(argv: list[str] | None = None) -> int:
     me = sub.add_parser("measure", help="dated token measurement: today's reading vs context_for, per file")
     me.add_argument("files", nargs="*", help="repo paths (default: the most changed code files)")
     me.add_argument("--limit", type=int, default=5)
-    gr = sub.add_parser("graph", help="the project as a 3D view in one offline HTML file (read-only)")
+    gr = sub.add_parser("graph", help="the project as a 3D view (read-only): one offline HTML file, or live on localhost")
     gr.add_argument("--html", nargs="?", const="", default=None, metavar="FILE",
                     help="write the view (default: <repo>/.bitabu/graph.html)")
+    gr.add_argument("--serve", nargs="?", const=8770, default=None, type=int, metavar="PORT",
+                    help="serve the view on http://127.0.0.1:PORT (default 8770), refreshed every 5 s")
     sy = sub.add_parser("sync", help="what changed since the last chat on this machine (since_last_sync)")
     sy.add_argument("--peek", action="store_true", help="do not move the 'since' mark")
     hk = sub.add_parser("hook", help="run by the agent's environment (Claude Code hook protocol)")
@@ -257,6 +259,18 @@ def main(argv: list[str] | None = None) -> int:
             print(measure.format_measure(measure.measure(repo, graph, args.files or None, args.limit)))
             return 0
         if args.cmd == "graph":
+            if args.serve is not None:
+                live = graph_html.LiveData(repo, graph, rebuild=lambda r, g: build(r, g))
+                server = graph_html.make_server(live, args.serve)
+                print(f"BitaBu graph on http://127.0.0.1:{args.serve}/ (refreshes every 5 s; Ctrl+C to stop)\n"
+                      "  chats on this machine appear in real time; other machines when they push and you pull")
+                try:
+                    server.serve_forever()
+                except KeyboardInterrupt:
+                    pass
+                finally:
+                    server.server_close()
+                return 0
             if not graph.exists():
                 print(f"no graph at {graph}; run `bitabu build` first", file=sys.stderr)
                 return 2

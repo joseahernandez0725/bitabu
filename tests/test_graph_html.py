@@ -4,11 +4,15 @@ from __future__ import annotations
 import json
 import re
 import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from bitabu import demo, graph_html, view_data
 from bitabu.build import build, default_graph
+from test_build import git
 
 
 class GraphHtmlTests(unittest.TestCase):
@@ -58,13 +62,71 @@ class GraphHtmlTests(unittest.TestCase):
 
     def test_the_view_is_read_only(self):
         script = self.html.split('<script id="bitabu-data"', 1)[1]
-        for verb in ("fetch(", "XMLHttpRequest", "localStorage", "confirm(", "bitabu log confirm"):
+        for verb in ("XMLHttpRequest", "localStorage", "confirm(", "bitabu log confirm", "method:", "POST"):
             self.assertNotIn(verb, script)
+        # the only request the page makes is reading data.json, and only when served live
+        self.assertEqual(re.findall(r"fetch\('([^'?]+)", script), ["data.json"])
+        self.assertIn("const LIVE = false;", script)
 
     def test_collect_needs_no_html(self):
         data = view_data.collect(self.repo, default_graph(self.repo))
         self.assertEqual(data["project"], "bitabu-demo")
         self.assertEqual({k: len(v) for k, v in data["log"].items()}, {"decision": 2, "pitfall": 1, "handover": 0})
+
+
+class ServeTests(unittest.TestCase):
+    """`bitabu graph --serve`: the page and data.json on localhost; the board live, the graph rebuilt only on a new HEAD."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.repo = demo.create(Path(cls.tmp.name) / "bitabu-demo")
+        cls.graph = default_graph(cls.repo)
+        build(cls.repo, cls.graph, importer="builtin")
+        cls.rebuilds = []
+        cls.live = graph_html.LiveData(cls.repo, cls.graph,
+                                       rebuild=lambda r, g: (cls.rebuilds.append(1), build(r, g, importer="builtin")))
+        cls.server = graph_html.make_server(cls.live, 0)            # port 0: any free port
+        cls.port = cls.server.server_address[1]
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.tmp.cleanup()
+
+    def get(self, path: str) -> bytes:
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}", timeout=60) as r:
+            self.assertEqual(r.headers["Cache-Control"], "no-store")
+            return r.read()
+
+    def test_page_and_data(self):
+        page = self.get("/").decode("utf-8")
+        self.assertIn("const LIVE = true;", page)
+        data = json.loads(self.get("/data.json?t=1"))
+        self.assertEqual({t["key"]: t["status"] for t in data["tasks"]}["checkout/2"], "stale")
+
+    def test_a_claim_shows_up_without_a_rebuild_and_a_commit_triggers_one(self):
+        from bitabu import coord
+        before = len(self.rebuilds)
+        coord.start(self.repo, "chat-live-1", str(self.repo))
+        coord.claim(self.repo, "chat-live-1", "Receipts", ["src/payments.py"])
+        task = {t["key"]: t for t in json.loads(self.get("/data.json"))["tasks"]}["checkout/2"]
+        self.assertEqual((task["claim_task"], bool(task["claim_last"])), ("Receipts", True))
+        self.assertEqual(len(self.rebuilds), before)                  # the board is read live, no rebuild
+        (self.repo / "src" / "report.py").write_text("def daily(p, r):\n    return 0\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "report: a first daily total")
+        json.loads(self.get("/data.json"))
+        self.assertEqual(len(self.rebuilds), before + 1)              # HEAD moved: rebuilt once
+        json.loads(self.get("/data.json"))
+        self.assertEqual(len(self.rebuilds), before + 1)              # and not again while HEAD stays
+
+    def test_unknown_paths_are_404(self):
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self.get("/secrets")
+        self.assertEqual(ctx.exception.code, 404)
 
 
 if __name__ == "__main__":
