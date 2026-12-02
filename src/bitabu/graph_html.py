@@ -181,7 +181,7 @@ G.nodeThreeObjectExtend(true).nodeThreeObject(n => {
   const off = rad(n) + s.textHeight * 0.9; s.position.y = isUp(n) ? off : -off;
   s.material.depthWrite = true; s.material.alphaTest = 0.1;      // names sit in the scene: nearer things hide farther ones
   n.__sprite = s; return s; });
-G.d3Force('charge').strength(-140); G.d3Force('link').distance(28);
+G.d3Force('charge').strength(n => n.t === 'task' ? -320 : -140); G.d3Force('link').distance(l => (l.target.t || '') === 'task' ? 40 : 28);
 const ctl = G.controls();
 if(ctl && ctl.mouseButtons){ ctl.mouseButtons.LEFT = 0; ctl.mouseButtons.MIDDLE = 2; ctl.mouseButtons.RIGHT = 2; }
 if(ctl){ ctl.zoomSpeed = 1.2; ctl.panSpeed = 0.6; }
@@ -189,6 +189,7 @@ let refit = true;   // frame the camera once the layout settles, at start and af
 G.onEngineStop(() => { if(refit){ G.zoomToFit(600, 50); refit = false; } });
 function frameSoon(){ [1200, 2600].forEach(ms => setTimeout(() => G.zoomToFit(0, 50), ms)); }   // also if the engine event is late
 G.graphData(build()); frameSoon();
+window.bitabuView = G;   // for screenshots: G.renderer().domElement holds the picture
 
 function draw(){
   const cam = G.camera().position, data = G.graphData();

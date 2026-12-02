@@ -49,14 +49,18 @@ Task 4 changed too, but the same commit revised the task's own lines in the spec
 
 ## See it
 
+![The demo's graph: project, team, two stages, the stale task in red with a lilac line to each of its two stages, and each stage's commits](docs/img/graph.png)
+
+*The view is a tree; every panel is a multi-hop graph query.*
+
 ```sh
 bitabu graph --html       # writes .bitabu/graph.html: one file, opens with a double click, no network
 ```
 
 Project, teams, stages, tasks and each stage's commits, top to bottom; the stale task is red, and a task that sits in
 two stages has two lilac lines up. Click a stage or a team to open it, a task to see why it is stale and which
-decisions and pitfalls apply, the project for the log, "Commits" for each commit's effect. The view is read-only.
-*The view is a tree; every panel is a multi-hop graph query.* (`graph.html#all` opens everything with every name.)
+decisions and pitfalls apply, the project for the log, "Commits" for each commit's effect. The view is read-only
+(`graph.html#all` opens everything with every name).
 
 ## Results
 
