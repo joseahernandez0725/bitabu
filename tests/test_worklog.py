@@ -45,6 +45,7 @@ def make_repo(root: Path) -> Path:
           "  - src/nowhere.py\nsupersedes: nobody\n---\nBroken on purpose.\n")
     write(repo, "docs/stage-01.md", f"# Stage 01\n\nWe chose {M}-first-try.\n")
     write(repo, "docs/stage-02a.md", f"# Stage 02A\n\n- `{M}-second-try` supersedes `{M}-first-try`\n")
+    write(repo, "docs/stages/STAGE_01-old.md", f"# STAGE_01\n\nDecided `{M}-first-try`.\n")  # a closed snapshot
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "log")
     git(repo, "mv", "src/old_name.py", "src/new_name.py")
@@ -94,6 +95,17 @@ class WorklogTests(unittest.TestCase):
     def test_docs_citing_superseded_entries(self):
         self.has("warning", f"docs/stage-01.md: cites {M}-first-try, superseded by {M}-second-try")
         self.assertFalse(any("docs/stage-02a.md" in t for t in self.text))  # records the replacement itself
+        # a closed stage snapshot is never edited: citing what was superseded later is a note, not a warning
+        self.has("note", f"docs/stages/STAGE_01-old.md: snapshot cites {M}-first-try, since superseded by {M}-second-try")
+        self.assertFalse(any(t.startswith("warning") and "STAGE_01-old" in t for t in self.text))
+
+    def test_check_summarises_notes_and_lists_them_on_request(self):
+        short = worklog.format_check(self.wl, self.issues)
+        self.assertNotIn("note:", short)
+        self.assertIn("1 affects paths followed through git renames", short)
+        self.assertIn("1 citations in closed stage snapshots", short)
+        verbose = worklog.format_check(self.wl, self.issues, verbose=True)
+        self.assertIn("note: 2026-11-01-box-first-try: affects src/old_name.py -> renamed to src/new_name.py", verbose)
 
     def test_crlf_warning(self):
         e = worklog.parse_entry("---\r\ntype: pitfall\r\nid: x\r\n---\r\nBody\r\n", "x.md")

@@ -213,7 +213,11 @@ def citations(repo: Path, wl: Worklog) -> list[Issue]:
             # a line that names the replacement too ("new supersedes old") is a record, not a stale citation
             if all(by in line for line in text.splitlines() if old in line):
                 continue
-            issues.append(Issue("warning", p, f"cites {old}, superseded by {by}"))
+            if "/stages/" in "/" + p.lower():
+                # a closed stage's snapshot is never edited: citing what was later superseded is expected
+                issues.append(Issue("note", p, f"snapshot cites {old}, since superseded by {by}"))
+            else:
+                issues.append(Issue("warning", p, f"cites {old}, superseded by {by}"))
     return issues
 
 
@@ -266,7 +270,7 @@ def index_worklog(db, repo: Path, wl: Worklog) -> int:
     return total
 
 
-def format_check(wl: Worklog, issues: list[Issue]) -> str:
+def format_check(wl: Worklog, issues: list[Issue], verbose: bool = False) -> str:
     counts: dict[str, int] = {}
     for e in wl.entries.values():
         counts[e.type] = counts.get(e.type, 0) + 1
@@ -280,5 +284,13 @@ def format_check(wl: Worklog, issues: list[Issue]) -> str:
     errors = sum(1 for i in issues if i.level == "error")
     warnings = sum(1 for i in issues if i.level == "warning")
     lines.append(f"{errors} errors, {warnings} warnings")
-    lines += [f"  {i}" for i in sorted(issues, key=lambda i: (order[i.level], i.entry))]
+    shown = [i for i in issues if verbose or i.level != "note"]
+    lines += [f"  {i}" for i in sorted(shown, key=lambda i: (order[i.level], i.entry))]
+    renamed = sum(1 for i in issues if i.level == "note" and "renamed to" in i.message)
+    snapshots = sum(1 for i in issues if i.level == "note" and i.message.startswith("snapshot cites"))
+    if (renamed or snapshots) and not verbose:
+        parts = ([f"{renamed} affects paths followed through git renames (bitabu log list shows them)"]
+                 if renamed else []) + \
+                ([f"{snapshots} citations in closed stage snapshots of entries superseded since"] if snapshots else [])
+        lines.append("notes: " + "; ".join(parts) + " — details with --verbose")
     return "\n".join(lines)

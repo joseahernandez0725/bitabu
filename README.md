@@ -144,6 +144,7 @@ file in front of the agent before it edits.
 
 ```sh
 bitabu log check              # ids, paths (following git renames), links, states; exit 1 on errors
+bitabu log check --verbose    # also each note: renamed paths it followed, snapshots citing superseded entries
 bitabu log list --stage STAGE_02 --type pitfall
 bitabu log propose decision "One open period per client" --why "Two confuse the client" --affects src/job.py
 bitabu log pending            # what is waiting for your approval

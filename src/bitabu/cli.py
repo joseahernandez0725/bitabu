@@ -108,7 +108,7 @@ def log_command(repo: Path, args) -> int:
         return 1
     if args.log_cmd == "check":
         wl, issues = worklog.check(repo)
-        print(worklog.format_check(wl, issues))
+        print(worklog.format_check(wl, issues, verbose=args.verbose))
         return 1 if any(i.level == "error" for i in issues) else 0
     wl = worklog.load(repo)
     for e in sorted(wl.entries.values(), key=lambda e: (e.stage, e.type, e.id)):
@@ -118,6 +118,9 @@ def log_command(repo: Path, args) -> int:
             continue
         mark = "" if wl.current(e.id) else " (superseded)"
         print(f"{e.stage:10} {e.type:9} {e.status:9} {e.id}{mark}\n{'':30}{e.title[:110]}")
+        for path in e.affects:
+            now = wl.resolve(path)
+            print(f"{'':30}affects {path}" + (f" -> now {now} (renamed)" if now != path else ""))
     return 0
 
 
@@ -143,7 +146,9 @@ def main(argv: list[str] | None = None) -> int:
     lg = sub.add_parser("log", aliases=["bitacora"],
                         help="the project's log in .worklog/ (alias: bitacora, Spanish for ship's log)")
     lsub = lg.add_subparsers(dest="log_cmd", required=True)
-    lsub.add_parser("check", help="verify ids, paths (following git renames), links and states")
+    lck = lsub.add_parser("check", help="verify ids, paths (following git renames), links and states")
+    lck.add_argument("--verbose", action="store_true",
+                     help="also list each note (followed renames, citations in closed stage snapshots)")
     ll = lsub.add_parser("list", help="list entries in force")
     ll.add_argument("--type", choices=("decision", "pitfall", "stage", "handover"))
     ll.add_argument("--stage", help="e.g. STAGE_03A")
