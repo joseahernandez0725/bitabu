@@ -1,7 +1,7 @@
 ---
 type: pitfall
 id: 2026-12-01-desktop-4uf2dqm-powershell-backtick-escapes
-status: proposed
+status: confirmed
 stage: STAGE_05A
 affects:
   - docs/measurements/2026-12-01-contentbu-empirical.md

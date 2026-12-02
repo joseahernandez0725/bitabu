@@ -17,7 +17,8 @@ from pathlib import Path
 from . import worklog, writer
 
 STAGES_DOCS = "docs/stages"
-ID_IN_TEXT = re.compile(r"\b\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9\-]*[a-z0-9]\b")
+# an entry id, not a dated file name inside a path ("docs/measurements/2026-12-01-sample.md")
+ID_IN_TEXT = re.compile(r"(?<![/\w-])\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9\-]*[a-z0-9](?![\w-]|\.\w)")
 PATH_IN_TEXT = re.compile(r"`([\w.\-]+(?:/[\w.\-]+)+)`")
 DRAFT_MARK = "<!-- draft:"
 

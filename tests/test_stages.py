@@ -75,6 +75,8 @@ class StageTests(unittest.TestCase):
         self.assertIn("mentions `src/gone.py`, which does not exist", third.problems)
 
         reviewed += "\nRequirement `reminders/1.2` is a spec key, not a file.\n"
+        write(self.repo, "docs/measurements/2026-11-10-sample.md", "numbers\n")       # a dated file name…
+        reviewed += "- `docs/measurements/2026-11-10-sample.md`\n"                    # …is not an entry id
         (self.repo / first.doc).write_text(reviewed, encoding="utf-8")
         last = stages.close_stage(self.repo, today=DAY)
         self.assertEqual(last.problems, [])

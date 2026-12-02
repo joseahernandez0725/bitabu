@@ -1,7 +1,7 @@
 ---
 type: pitfall
 id: 2026-12-01-desktop-4uf2dqm-reviewed-means-own-lines
-status: proposed
+status: confirmed
 stage: STAGE_05A
 affects:
   - src/bitabu/specs.py

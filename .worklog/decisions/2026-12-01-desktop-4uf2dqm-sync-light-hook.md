@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-01-desktop-4uf2dqm-sync-light-hook
-status: proposed
+status: confirmed
 stage: STAGE_05A
 affects:
   - src/bitabu/sync.py
