@@ -1,5 +1,8 @@
 # BitaBu — plan, record, coordinate
 
+[![CI](https://github.com/joseahernandez0725/organized-work/actions/workflows/ci.yml/badge.svg)](https://github.com/joseahernandez0725/organized-work/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 _Bitácora_ is Spanish for a ship's log, from the same root as English _binnacle_, the stand that holds the compass.
 BitaBu is organized work for AI agents: specs are written once and start lying. This one stays true with every commit, keeps a log of every stage so nothing is
 forgotten, and lets multiple chats or machines work in parallel without stepping on each other.

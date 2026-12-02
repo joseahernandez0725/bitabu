@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DO_NOT_TRACK: "1"          # Relate telemetry off (also `relate telemetry off` below)
+
+jobs:
+  linux:
+    name: Linux · Python ${{ matrix.python }} · official git-to-graph
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0       # BitaBu reads the whole git history
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install Relate and its official git extension
+        run: |
+          curl -sSfL https://relatedb.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          relate --version
+          relate telemetry off
+          relate extension install git-to-graph
+          relate extension list
+
+      - name: Install BitaBu
+        run: python -m pip install -e .
+
+      - name: Tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build BitaBu's own graph (must use the official extension)
+        run: |
+          bitabu build | tee build.json
+          python - <<'EOF'
+          import json, sys
+          result = json.load(open("build.json"))
+          print("importer:", result.get("importer"))
+          if result.get("importer") != "official git-to-graph":
+              sys.exit("expected Relate's official git-to-graph extension, got: %s" % result.get("importer"))
+          EOF
+
+      - name: The graph has commits, files and log entries
+        run: |
+          bitabu stats
+          python - <<'EOF'
+          import json, subprocess, sys
+          def count(label):
+              out = subprocess.run(["bitabu", "query", f"MATCH (n:{label}) RETURN count(n) AS n"],
+                                   capture_output=True, text=True, check=True).stdout
+              return json.loads(out.splitlines()[0])["n"]
+          counts = {label: count(label) for label in ("Commit", "File", "Person", "Entry", "Stage")}
+          print(counts)
+          missing = [label for label, n in counts.items() if n == 0]
+          if missing:
+              sys.exit("no nodes for: " + ", ".join(missing))
+          EOF
+
+      - name: Official schema matches what BitaBu expects
+        run: |
+          bitabu query "MATCH (c:Commit)-[:TOUCHED]->(f:File) RETURN c.sha AS sha, c.subject AS subject, c.files_changed AS n, f.path AS path LIMIT 3"
+          bitabu query "MATCH (p:Person)-[:AUTHORED]->(c:Commit) RETURN p.email IS NOT NULL AS has_email, count(c) AS commits LIMIT 3"
+          bitabu query "MATCH (a:File)-[r:CO_CHANGED]->(b:File) RETURN a.path AS a, b.path AS b, r.count AS count LIMIT 3"
+
+      - name: Use it
+        run: |
+          bitabu stale
+          bitabu stale --docs --limit 5
+          bitabu context src/bitabu/queries.py
+          bitabu log check
+          bitabu stage status
