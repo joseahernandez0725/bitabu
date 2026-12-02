@@ -161,6 +161,10 @@ def _short(text: str, n: int = 110) -> str:
     return cut + " …"
 
 
+def _n(count: int, word: str, plural: str = "") -> str:
+    return f"{count} {word if count == 1 else (plural or word + 's')}"
+
+
 def _commit(c: dict, n: int = 70) -> str:
     return f"{c['sha'][:7]} {c['date'][:10]} \"{_short(c['subject'], n)}\""
 
@@ -168,10 +172,10 @@ def _commit(c: dict, n: int = 70) -> str:
 def format_stale_tasks(rows: list[dict], limit: int = 20) -> str:
     if not rows:
         return "No done task has code that changed after it was ticked."
-    out = [f"{len(rows)} done tasks whose code changed after they were ticked. {NOTE}"]
+    out = [f"{_n(len(rows), 'done task')} whose code changed after {'it was' if len(rows) == 1 else 'they were'} ticked. {NOTE}"]
     out.append("\nCommits that left the most tasks unreviewed:")
     for c in by_cause(rows)[:5]:
-        out.append(f"- {_commit(c)}: {len(c['tasks'])} tasks")
+        out.append(f"- {_commit(c)}: {_n(len(c['tasks']), 'task')}")
     out.append("\nTasks:")
     for r in rows[:limit]:
         reqs = sorted(r["requirements"], key=_natural)
@@ -192,10 +196,10 @@ def format_stale_tasks(rows: list[dict], limit: int = 20) -> str:
 def format_stale_docs(rows: list[dict], limit: int = 15) -> str:
     if not rows:
         return "No doc mentions a file that changed after the doc."
-    out = [f"{len(rows)} docs mention files that changed after the doc was last edited. {NOTE}"]
+    out = [f"{_n(len(rows), 'doc')} {'mentions' if len(rows) == 1 else 'mention'} files that changed after the doc was last edited. {NOTE}"]
     for r in rows[:limit]:
         out.append(f"\n- {rel(r['doc'])} ({r['kind']}), last edited {r['last_changed']['sha'][:7]} "
-                   f"{r['last_changed']['date'][:10]}; {r['weight']} later changes")
+                   f"{r['last_changed']['date'][:10]}; {_n(r['weight'], 'later change')}")
         for f in r["files"][:3]:
             out.append(f"  {rel(f['file'])}: latest {_commit(f['changes'][-1])}")
         if len(r["files"]) > 3:
@@ -234,7 +238,7 @@ def format_context(ctx: dict, req_text: int = 4, req_chars: int = 260) -> str:
     if ctx["docs"]:
         out.append("\nDocs that mention it:")
         for d in ctx["docs"]:
-            flag = (f" — may be stale ({d['changed_since']} later changes to this file)"
+            flag = (f" — may be stale ({_n(d['changed_since'], 'later change')} to this file)"
                     if d["changed_since"] and d["kind"] != "stage" else "")
             out.append(f"- {rel(d['doc'])} ({d['kind']}){flag}")
     if ctx["recent_commits"]:

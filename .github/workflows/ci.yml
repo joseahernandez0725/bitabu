@@ -78,6 +78,24 @@ jobs:
           bitabu query "MATCH (p:Person)-[:AUTHORED]->(c:Commit) RETURN p.email IS NOT NULL AS has_email, count(c) AS commits LIMIT 3"
           bitabu query "MATCH (a:File)-[r:CO_CHANGED]->(b:File) RETURN a.path AS a, b.path AS b, r.count AS count LIMIT 3"
 
+      - name: bitabu demo (official extension, tasks, the stale task)
+        run: |
+          cd "$RUNNER_TEMP"
+          bitabu demo
+          cd bitabu-demo
+          bitabu build | python -c "import json,sys; r=json.load(sys.stdin); print(r['importer']); sys.exit(r['importer'] != 'official git-to-graph')"
+          bitabu stale | tee stale.txt
+          grep -q "checkout/2 — Card payments" stale.txt
+          if grep -q "checkout/4" stale.txt; then echo "task 4 was revisited and must not be stale"; exit 1; fi
+          bitabu stale --docs | grep -q "docs/payments.md"
+          tasks=$(bitabu query "MATCH (t:Task) RETURN count(t) AS n" | python -c "import json,sys; print(json.loads(sys.stdin.readline())['n'])")
+          echo "tasks: $tasks"; test "$tasks" -ge 5
+          bitabu context src/payments.py
+          bitabu claim "Receipts" src/receipts.py
+          bitabu claims
+          bitabu stage close
+          bitabu log check
+
       - name: Use it
         run: |
           bitabu stale

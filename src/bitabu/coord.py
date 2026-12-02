@@ -45,7 +45,8 @@ def locked(repo: Path, timeout: float = 5.0):
         try:
             fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             break
-        except FileExistsError:
+        except (FileExistsError, PermissionError):
+            # Windows answers PermissionError while another process is deleting the lock file
             try:
                 if time.time() - lock.stat().st_mtime > 30:   # left behind by a killed process
                     lock.unlink()
@@ -85,7 +86,8 @@ def _now() -> float:
 
 
 def short(session: str) -> str:
-    return session[:8]
+    """The first 8 characters of an agent's session id; names chosen by people (cli-…) stay whole."""
+    return session if session.startswith(("cli-", "mcp-")) else session[:8]
 
 
 def label(data: dict, session: str) -> str:
@@ -205,7 +207,7 @@ def ago(t: float) -> str:
 def format_board(b: Board, me: str = "") -> str:
     if not b.sessions:
         return "No other chat is working in this repository on this machine."
-    out = [f"{len(b.sessions)} active chats in this repository:"]
+    out = [f"{len(b.sessions)} active chat{'' if len(b.sessions) == 1 else 's'} in this repository:"]
     for s in b.sessions:
         mine = " (you)" if s["session"] == me else ""
         out.append(f"\n- {s['who']}{mine}, started {ago(s['since'])}, last seen {ago(s['seen'])}")

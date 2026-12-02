@@ -9,7 +9,38 @@ forgotten, and lets multiple chats or machines work in parallel without stepping
 
 Built on [Relate](https://relatedb.ai/), the embedded graph database by Neo4j.
 
-> Status: early. The derived graph, stale detection and `context_for` work; the log tools and parallel work come next.
+## Try it in 2 minutes
+
+Needs Python 3.10+, git and the `relate` CLI ([install](#install)). `bitabu demo` creates a small invented repository
+(one made-up bakery, fixed dates, no network) and builds its graph:
+
+```sh
+pip install -e .            # from this repository
+bitabu demo                 # creates ./bitabu-demo
+cd bitabu-demo
+bitabu stale                # task 2 is stale: its code changed, its spec lines did not
+bitabu stale --docs         # docs/payments.md is stale
+bitabu context src/payments.py
+bitabu claim "Receipts" src/receipts.py    # then, in a second terminal: bitabu claims
+bitabu stage close          # drafts the stage document from the log and git
+```
+
+What `bitabu stale` answers there (the commit ids are the same on every machine):
+
+```text
+1 done task whose code changed after it was ticked. Paths are relative to the repository root.
+
+Commits that left the most tasks unreviewed:
+- 4575df5 2026-11-06 "payments: optional tip added to the charge": 1 task
+
+Tasks:
+
+- checkout/2 — Card payments in `src/payments.py`
+  done in 7859db0 (2026-11-04); covers checkout/2.1, checkout/2.2
+  src/payments.py: changed in 4575df5 2026-11-06 "payments: optional tip added to the charge"
+```
+
+Task 4 changed too, but the same commit revised the task's own lines in the spec, so it is not reported.
 
 ## What it does today
 
@@ -136,7 +167,9 @@ text is really wrong is for the agent to read and for you to approve.
 
 **Measured with real agents.** The same question ("what applies to this file before I change it, and what stopped
 being true?") was asked in two fresh Claude Code chats on two identical copies of the sample repository, one with
-BitaBu and one without, and read from the app's usage meter (2026-12-01, commit `a1ed652`):
+BitaBu and one without, and read from the app's usage meter (2026-12-01). Sample repo: ContentBu at commit `a1ed652`,
+the author's earlier project, which is private; the mechanics are reproducible with `bitabu demo`, the token numbers
+are not.
 
 | Question | Without BitaBu | With BitaBu |
 |---|---:|---:|

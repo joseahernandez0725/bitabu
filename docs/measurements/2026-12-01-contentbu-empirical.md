@@ -4,6 +4,9 @@ The same question asked in two fresh Claude Code chats, on two identical copies 
 one with BitaBu and one without. Numbers are read from the app's usage meter at the end of each chat, not asked to the
 agent. Model `claude-opus-5-5`, same settings in both chats.
 
+Sample repo: ContentBu at commit `a1ed652`, the author's earlier project, which is private. The mechanics are
+reproducible with `bitabu demo`; the token numbers are not, since they depend on that repository.
+
 ## Setup
 
 - Copies outside any folder with BitaBu configuration: `D:\Proyectos\medicion\contentbu-control` (nothing added) and

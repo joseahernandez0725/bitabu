@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import coord, hooks, measure, queries, spec_edit, stages, sync, worklog, writer
+from . import coord, demo, hooks, measure, queries, spec_edit, stages, sync, worklog, writer
 from .build import build, default_graph
 from .relate_client import Relate, RelateError
 
@@ -127,6 +127,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--graph", type=Path, help="graph directory (default: <repo>/.bitabu/graph)")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
+    dm = sub.add_parser("demo", help="create an invented sample repo that shows the three pillars")
+    dm.add_argument("folder", nargs="?", default="bitabu-demo", type=Path)
+    dm.add_argument("--force", action="store_true", help="recreate it if it already exists (demo folders only)")
     b = sub.add_parser("build", help="rebuild the graph from the repo")
     b.add_argument("--importer", choices=("auto", "builtin", "official"), default="auto")
     s = sub.add_parser("stale", help="tasks and docs that stopped being true, with the commit that did it")
@@ -211,6 +214,16 @@ def main(argv: list[str] | None = None) -> int:
     repo = args.repo.resolve()
     graph = (args.graph or default_graph(repo)).resolve()
     try:
+        if args.cmd == "demo":
+            try:
+                target = demo.create(args.folder, force=args.force)
+            except demo.DemoError as exc:
+                print(f"refused: {exc}", file=sys.stderr)
+                return 1
+            result = build(target, default_graph(target))
+            print(f"built the graph with the {result['importer']} importer", file=sys.stderr)
+            print(demo.instructions(target))
+            return 0
         if args.cmd == "build":
             print(json.dumps(build(repo, graph, args.importer), indent=2, ensure_ascii=False))
             return 0
