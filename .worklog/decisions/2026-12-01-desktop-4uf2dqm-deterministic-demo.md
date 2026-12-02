@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-01-desktop-4uf2dqm-deterministic-demo
-status: proposed
+status: confirmed
 stage: STAGE_05C
 affects:
   - src/bitabu/demo.py

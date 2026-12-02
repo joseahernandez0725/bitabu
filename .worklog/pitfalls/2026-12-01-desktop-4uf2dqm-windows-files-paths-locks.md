@@ -1,7 +1,7 @@
 ---
 type: pitfall
 id: 2026-12-01-desktop-4uf2dqm-windows-files-paths-locks
-status: proposed
+status: confirmed
 stage: STAGE_05C
 affects:
   - src/bitabu/demo.py
