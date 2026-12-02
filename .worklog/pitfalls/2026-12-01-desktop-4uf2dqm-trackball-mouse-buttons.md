@@ -1,7 +1,7 @@
 ---
 type: pitfall
 id: 2026-12-01-desktop-4uf2dqm-trackball-mouse-buttons
-status: proposed
+status: confirmed
 stage: STAGE_05G
 affects:
   - src/bitabu/graph_html.py

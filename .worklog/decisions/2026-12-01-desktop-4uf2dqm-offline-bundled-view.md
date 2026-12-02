@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-01-desktop-4uf2dqm-offline-bundled-view
-status: proposed
+status: confirmed
 stage: STAGE_05G
 affects:
   - src/bitabu/graph_html.py
