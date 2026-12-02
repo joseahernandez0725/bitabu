@@ -28,9 +28,14 @@ def official_available() -> bool:
 
 def run_official(repo: Path, graph: Path) -> dict:
     """Relate's own git-to-graph, run from the folder above the checkout."""
-    subprocess.run([find_relate(), "run", "git-to-graph", repo.name, "-d", str(graph)],
-                   cwd=repo.parent, check=True)
-    return {"importer": "official git-to-graph"}
+    run = subprocess.run([find_relate(), "run", "git-to-graph", repo.name, "-d", str(graph)],
+                         cwd=repo.parent, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    # its report goes to stderr, so `bitabu build` prints only JSON on stdout (found in the first CI run)
+    sys.stderr.write(run.stdout + run.stderr)
+    if run.returncode != 0:
+        raise RuntimeError(f"relate run git-to-graph failed ({run.returncode}): {run.stderr.strip()[:300]}")
+    summary = next((line.strip() for line in run.stdout.splitlines() if line.strip()), "")
+    return {"importer": "official git-to-graph", "official_report": summary.split(" — ")[0]}
 
 
 def build(repo: Path, graph: Path | None = None, importer: str = "auto") -> dict:
