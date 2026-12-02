@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import coord, demo, hooks, measure, queries, spec_edit, stages, sync, worklog, writer
+from . import coord, demo, graph_html, hooks, measure, queries, spec_edit, stages, sync, worklog, writer
 from .build import build, default_graph
 from .relate_client import Relate, RelateError
 
@@ -192,6 +192,9 @@ def main(argv: list[str] | None = None) -> int:
     me = sub.add_parser("measure", help="dated token measurement: today's reading vs context_for, per file")
     me.add_argument("files", nargs="*", help="repo paths (default: the most changed code files)")
     me.add_argument("--limit", type=int, default=5)
+    gr = sub.add_parser("graph", help="the project as a 3D view in one offline HTML file (read-only)")
+    gr.add_argument("--html", nargs="?", const="", default=None, metavar="FILE",
+                    help="write the view (default: <repo>/.bitabu/graph.html)")
     sy = sub.add_parser("sync", help="what changed since the last chat on this machine (since_last_sync)")
     sy.add_argument("--peek", action="store_true", help="do not move the 'since' mark")
     hk = sub.add_parser("hook", help="run by the agent's environment (Claude Code hook protocol)")
@@ -252,6 +255,15 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"no graph at {graph}; run `bitabu build` first", file=sys.stderr)
                 return 2
             print(measure.format_measure(measure.measure(repo, graph, args.files or None, args.limit)))
+            return 0
+        if args.cmd == "graph":
+            if not graph.exists():
+                print(f"no graph at {graph}; run `bitabu build` first", file=sys.stderr)
+                return 2
+            out = Path(args.html) if args.html else repo / ".bitabu" / "graph.html"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            graph_html.write(repo, graph, out)
+            print(f"wrote {out} ({out.stat().st_size // 1024} KB): open it in a browser, no network needed")
             return 0
         if args.cmd == "sync":
             print(sync.summary(repo, graph))

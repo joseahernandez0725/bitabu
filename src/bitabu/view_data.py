@@ -4,8 +4,8 @@ Definitions (each one recorded as a decision in the log):
 - team: git author + machine ("Ana @ laptop-2"); a stage's machine comes from the id of the entry that opened it,
   its author from the commit that added that entry; chats on this machine come from the session board.
 - stage owner: the team that opened it.
-- tasks of a stage: tasks whose own lines in tasks.md a commit of the stage changed (REVISITED): created, ticked or
-  revised while the stage was open. A task can belong to several stages.
+- tasks of a stage: tasks whose own lines in tasks.md a commit of the stage changed (REVISITED: created, ticked or
+  revised while the stage was open), and tasks a commit of the stage left stale. A task can belong to several stages.
 - commits of a stage: from the commit that opened it to the one that closed it (or HEAD); the opening commit counts
   only if it does not also close another stage.
 - last activity of a team: the latest of its chats' last hook (session board) and its commits, in UTC.
@@ -125,8 +125,10 @@ def collect(repo: Path, graph: Path, now: float | None = None) -> dict:
             info = commit_info.get(sha, {})
             effects = [{"task": t, "effect": "revisited"} for t in sorted(revisited_by.get(sha, ()))]
             stage_tasks |= revisited_by.get(sha, set())
-            effects += [{"task": t, "effect": "stale"} for t, r in sorted(stale.items())
-                        if any(c["sha"] == sha for f in r["files"] for c in f["changes"])]
+            left_stale = [t for t, r in sorted(stale.items())
+                          if any(c["sha"] == sha for f in r["files"] for c in f["changes"])]
+            effects += [{"task": t, "effect": "stale"} for t in left_stale]
+            stage_tasks |= set(left_stale)   # a task this stage left stale belongs to it too
             if info.get("author"):
                 same = info["author"] == owner["name"]
                 t = team(info["author"], owner["machine"] if same else "?")  # git does not record machines

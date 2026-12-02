@@ -47,6 +47,17 @@ Tasks:
 
 Task 4 changed too, but the same commit revised the task's own lines in the spec, so it is not reported.
 
+## See it
+
+```sh
+bitabu graph --html       # writes .bitabu/graph.html: one file, opens with a double click, no network
+```
+
+Project, teams, stages, tasks and each stage's commits, top to bottom; the stale task is red, and a task that sits in
+two stages has two lilac lines up. Click a stage or a team to open it, a task to see why it is stale and which
+decisions and pitfalls apply, the project for the log, "Commits" for each commit's effect. The view is read-only.
+*The view is a tree; every panel is a multi-hop graph query.* (`graph.html#all` opens everything with every name.)
+
 ## Results
 
 Measured on 2026-12-01 with real agents: the same question asked in two fresh Claude Code chats on two identical copies
@@ -196,6 +207,7 @@ once with the reason, and goes through if it is made again after you agree: a wa
 | `bitabu stage open / status / close` | Stages and their documents |
 | `bitabu claim / release / claims` | The board of parallel chats |
 | `bitabu hooks install`, `bitabu hook <event>` | Claude Code hooks |
+| `bitabu graph --html [file]` | The project as a 3D view in one offline HTML file (read-only) |
 | `bitabu measure` | Per-file upper bound of tokens: today's reading against `context_for` |
 | `bitabu query "<cypher>"`, `bitabu stats` | Read-only Cypher on the graph; nodes by label |
 | `bitabu mcp` | The MCP server for any agent |
@@ -280,4 +292,4 @@ the plan ahead and the record behind, kept together.
 
 ## License
 
-Apache-2.0
+Apache-2.0. The 3D view bundles three.js, three-spritetext and 3d-force-graph, all MIT; their licenses are in [`src/bitabu/vendor/`](src/bitabu/vendor/).

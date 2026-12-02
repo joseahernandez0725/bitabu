@@ -95,6 +95,9 @@ jobs:
           bitabu claims
           bitabu stage close
           bitabu log check
+          bitabu graph --html
+          test "$(wc -c < .bitabu/graph.html)" -gt 1000000
+          if grep -q '<script[^>]*src=' .bitabu/graph.html; then echo 'the view must not load scripts from the network'; exit 1; fi
 
       - name: Use it
         run: |
