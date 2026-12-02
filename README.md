@@ -42,6 +42,71 @@ Tasks:
 
 Task 4 changed too, but the same commit revised the task's own lines in the spec, so it is not reported.
 
+## Why a graph (and why Relate)
+
+BitaBu's questions are a few hops long and often ask for something that is *not* there (no later review, no newer
+doc). Here are three, as the Cypher BitaBu runs, on the demo above. Run them inside `bitabu-demo`; the output is what
+they print there.
+
+**1. "What changed under my feet?"** Done tasks whose code changed later, with no commit revising the task's own lines
+since then.
+
+```sh
+bitabu query "MATCH (t:Task)-[:COMPLETED_IN]->(done:Commit), (t)-[:IMPLEMENTED_IN]->(f:File)<-[:TOUCHED]-(later:Commit)
+WHERE later.authored_at > done.authored_at
+  AND NOT EXISTS { MATCH (rev:Commit)-[:REVISITED]->(t) WHERE rev.authored_at >= later.authored_at }
+RETURN t.key AS task, f.path AS file, later.subject AS changed_by"
+```
+
+```text
+{"task": "checkout/2", "file": "bitabu-demo/src/payments.py", "changed_by": "payments: optional tip added to the charge"}
+```
+
+Without the `REVISITED` condition the same query also returns `checkout/4` — a false alarm, since that commit revised
+the task. `REVISITED` is a relationship BitaBu derives from which lines of `tasks.md` each commit changed.
+
+**2. "What do I need to know before touching this file?"** From the file to the tasks it implements, their
+requirements, and the decisions and pitfalls in force on it.
+
+```sh
+bitabu query "MATCH (f:File {path: 'bitabu-demo/src/payments.py'})<-[:IMPLEMENTED_IN]-(t:Task)-[:COVERS]->(r:Requirement)
+OPTIONAL MATCH (e:Entry)-[:AFFECTS]->(f) WHERE e.current
+RETURN t.key AS task, collect(DISTINCT r.text) AS requirements, collect(DISTINCT e.title) AS read_first"
+```
+
+```text
+{"task": "checkout/2", "requirements": ["THE payment SHALL never store the card number.", "THE payment SHALL charge the cart total once."], "read_first": ["Never round before tax: add tax to the subtotal, then round once."]}
+```
+
+**3. "Which docs went stale, and which commit did it?"** A doc, the files it mentions, and the commits that changed
+them after the doc's last edit.
+
+```sh
+bitabu query "MATCH (d:Doc {kind: 'doc'})-[:LAST_CHANGED_IN]->(last:Commit),
+      (d)-[:MENTIONS]->(f:File)<-[:TOUCHED]-(c:Commit)
+WHERE c.authored_at > last.authored_at
+RETURN d.path AS doc, f.path AS file, c.subject AS changed_by"
+```
+
+```text
+{"doc": "bitabu-demo/docs/payments.md", "file": "bitabu-demo/src/payments.py", "changed_by": "payments: optional tip added to the charge"}
+```
+
+**What Relate provides and what BitaBu adds.** Relate is the embedded graph database (one process, Cypher, an MCP
+server that BitaBu talks to), and its official `git-to-graph` extension writes the git half: `Commit`, `File`,
+`Person`, `TOUCHED`, `AUTHORED`, `CO_CHANGED`. BitaBu adds the other half — `Spec`, `Requirement`, `Task`, `Doc`,
+`MENTIONS`, `COMPLETED_IN`, `IMPLEMENTED_IN`, `REVISITED`, the log's `Decision`, `Pitfall`, `Stage`, `Handover` and
+`Change` with `AFFECTS` and `SUPERSEDES`, and `RENAMED_TO` — joined to Relate's half by the file path. The same
+questions could be written in SQL, but as recursive joins and anti-joins; here each is one pattern.
+
+**What goes in git and what does not.** The graph is derived: every machine rebuilds it from the repository, and it is
+never committed. The log is not derivable (why a decision was taken), so it lives in git as one Markdown file per entry,
+which merges cleanly; Relate's own Markdown mode was tried first and conflicted in git on its per-label `index.md`,
+`log.md` and `manifest.json`. The graph is a Relate directory store, so hooks and chats can read it with
+`--read-only=live` while one process writes; a single `.rl` file refuses every other process while a writer holds it.
+The board of chats and claims is the one piece outside the graph: many short-lived hooks write it at once, and a Relate
+store admits one writer, so it is a small file in the git common directory.
+
 ## What it does today
 
 `bitabu build` reads a repository and builds one graph:
