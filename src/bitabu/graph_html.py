@@ -201,7 +201,7 @@ const info = {
 // ------------------------------------------------------------------ look
 const col = n => n.t === 'project' ? '#F1EFE8' : n.t === 'team' ? (isActive(n.team) ? '#F4B400' : '#8C6D1F')   // teams are amber: bright when active (< 5 min), dark when idle
   : n.t === 'stage' ? (n.stage.status === 'open' ? '#7F77DD' : '#534AB7')
-  : n.t === 'task' ? (n.task.status === 'stale' ? '#E24B4A' : n.task.status === 'closed' ? '#5F5E5A' : '#639922') : '#888780';
+  : n.t === 'task' ? (n.task.status === 'stale' ? '#E24B4A' : n.task.status === 'closed' ? '#5F5E5A' : '#639922') : '#58A6FF';   // commits: blue, not a task's grey
 const size = n => ({project:8 * 1.1, team:4.2 * 1.1, stage:2.5, task:1.6, commits:1.1})[n.t];
 const rad = n => Math.cbrt(size(n)) * 3;
 const LEVEL = 45, Y = {project:2 * LEVEL, team:LEVEL, stage:0, task:-LEVEL, commits:-LEVEL * 1.5};   // commits: half a level below the tasks
@@ -210,6 +210,11 @@ const isUp = n => n.t === 'project' || n.t === 'team';
 function at(iso){ if(!iso) return ''; const d = new Date(iso), today = new Date().toDateString() === d.toDateString();
   return today ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : d.toLocaleDateString(); }
 const teamTxt = n => n.l + ' · ' + ago(n.team.last) + (n.team.last ? ' (' + at(n.team.last) + ')' : '');
+function shortName(n){ return n.t === 'team' ? n.team.name : n.t === 'stage' ? n.stage.name.replace('STAGE_', 'Stage ')
+  : n.t === 'task' ? n.task.key : n.l; }
+const label = n => three ? (n.t === 'team' ? teamTxt(n) : n.l) : shortName(n);
+// 2D is seen from farther away, so its (short) names are drawn twice as tall
+function size2(n, s){ s.textHeight = TH[n.t] * (three ? 1 : 2); const off = rad(n) + s.textHeight * 0.9; s.position.y = isUp(n) ? off : -off; }
 const claimActive = k => k.claim_last && Date.now() - ts(k.claim_last) < ACTIVE;
 
 function defaultExp(){
@@ -232,6 +237,12 @@ function build(){
 }
 
 const wrap = document.getElementById('wrap'), panel = document.getElementById('panel');
+// in 2D a link is "side" when it is not the one the node hangs from (a task ticked in one stage and changed in another)
+let hover = null;
+const lid = e => typeof e === 'object' ? e.id : e;
+const side = l => !three && nodeObj[lid(l.target)] && nodeObj[lid(l.target)].__home !== lid(l.source);
+const linkCol = l => side(l) ? (hover === lid(l.source) || hover === lid(l.target) ? 'rgba(175,169,236,0.9)' : 'rgba(175,169,236,0.12)')
+  : l.multi ? '#AFA9EC' : 'rgba(255,255,255,0.28)';
 wrap.addEventListener('mousedown', e => { if(e.button === 1) e.preventDefault(); });   // no browser auto-scroll on wheel press
 wrap.addEventListener('auxclick', e => { if(e.button === 1) e.preventDefault(); });
 wrap.addEventListener('contextmenu', e => e.preventDefault());
@@ -241,16 +252,16 @@ function show(n){ panel.className = (n.t === 'project' || n.t === 'commits') ? '
 const G = ForceGraph3D({controlType: 'orbit'})(document.getElementById('g')).width(wrap.clientWidth).height(wrap.clientHeight)
   .backgroundColor('#0b0d12').showNavInfo(false).enableNodeDrag(false)
   .nodeRelSize(3).nodeVal(size).nodeColor(col).nodeOpacity(1).nodeResolution(16)
-  .linkColor(l => l.multi ? '#AFA9EC' : 'rgba(255,255,255,0.28)').linkWidth(l => l.multi ? .6 : 0).linkOpacity(.55)
+  .linkColor(linkCol).linkWidth(l => l.multi && !side(l) ? .6 : 0).linkOpacity(.55).linkCurvature(l => side(l) ? .35 : 0)
+  .onNodeHover(n => { hover = n ? n.id : null; G.linkColor(linkCol); wrap.style.cursor = n ? 'pointer' : ''; })
   .nodeLabel(n => '<div style="font-size:12px;background:#14171e;color:#eee;padding:3px 7px;border-radius:5px">' + esc(n.t === 'team' ? teamTxt(n) : n.l) + '</div>')
-  .onNodeClick(n => { if(n.t !== 'project' && n.t !== 'commits' && kids[n.id]){ exp.has(n.id) ? exp.delete(n.id) : exp.add(n.id); refit = true; G.graphData(build()); } show(n); })
+  .onNodeClick(n => { if(n.t !== 'project' && n.t !== 'commits' && kids[n.id]){ exp.has(n.id) ? exp.delete(n.id) : exp.add(n.id); refit = true; setData(); } show(n); })
   .onBackgroundClick(() => panel.style.display = 'none')
   .cooldownTicks(160);
 window.addEventListener('resize', () => G.width(wrap.clientWidth).height(wrap.clientHeight));
 G.nodeThreeObjectExtend(true).nodeThreeObject(n => {
-  const s = new SpriteText(n.t === 'team' ? teamTxt(n) : n.l);
-  s.color = '#e8e8e8'; s.textHeight = TH[n.t]; s.fontFace = 'sans-serif';
-  const off = rad(n) + s.textHeight * 0.9; s.position.y = isUp(n) ? off : -off;
+  const s = new SpriteText(label(n));
+  s.color = '#e8e8e8'; s.fontFace = 'sans-serif'; size2(n, s);
   s.material.depthWrite = true; s.material.alphaTest = 0.1;      // names sit in the scene: nearer things hide farther ones
   n.__sprite = s;
   if(n.t !== 'task') return s;
@@ -261,7 +272,7 @@ G.nodeThreeObjectExtend(true).nodeThreeObject(n => {
 G.d3Force('charge').strength(n => n.t === 'task' ? -320 : n.t === 'commits' ? 0 : -140);
 G.d3Force('link').distance(l => (l.target.t || '') === 'task' ? 40 : 28);
 // each stage's "Commits" sits straight below its stage: same x and z, on its own level
-G.d3Force('commitsUnderStage', () => { G.graphData().nodes.forEach(n => { if(n.t !== 'commits') return;
+G.d3Force('commitsUnderStage', () => { if(!three) return; G.graphData().nodes.forEach(n => { if(n.t !== 'commits') return;
   const s = nodeObj[n.p[0]]; if(!s || s.x === undefined) return;
   n.x = s.x; n.vx = 0; if(three){ n.z = s.z; n.vz = 0; } }); });
 const ctl = G.controls();
@@ -271,10 +282,46 @@ const ctl = G.controls();
 if(ctl && ctl.mouseButtons){ ctl.mouseButtons.LEFT = 0; ctl.mouseButtons.MIDDLE = 2; ctl.mouseButtons.RIGHT = 2; }
 if(ctl){ ctl.zoomSpeed = 1.2; ctl.panSpeed = 1.0; ctl.screenSpacePanning = true; }   // pan moves up, down, left and right on screen
 let refit = true;   // frame the camera once the layout settles, at start and after every expand or collapse
-G.onEngineStop(() => { if(refit){ G.zoomToFit(600, 50); refit = false; } });
-function frameSoon(){ [1200, 2600].forEach(ms => setTimeout(() => G.zoomToFit(0, 50), ms)); }   // also if the engine event is late
-G.graphData(build()); frameSoon();
-window.bitabuView = G;   // for screenshots: G.renderer().domElement holds the picture
+// frame the camera from the nodes' own positions (zoomToFit measures the drawn objects, which can lag behind):
+// 3D keeps the current viewing direction, 2D looks straight down on the rings around the project
+function fit(ms){ const ns = G.graphData().nodes.filter(n => n.x !== undefined); if(!ns.length) return;
+  const cam = G.camera(), t = ctl ? ctl.target : new THREE.Vector3();
+  const mid = k => { const v = ns.map(n => n[k] || 0); return (Math.min(...v) + Math.max(...v)) / 2; };
+  const c = three ? ['x', 'y', 'z'].map(mid) : [mid('x'), mid('y'), 0];
+  // look level at the tree (it stands upright), from wherever the user turned it around
+  let d = three ? [cam.position.x - t.x, 0, cam.position.z - t.z] : [0, 0, 1];
+  const len = Math.hypot(...d); d = len < 1e-6 ? [0, 0, 1] : d.map(v => v / len);
+  const right = new THREE.Vector3(d[2], 0, -d[0]), up = new THREE.Vector3(0, 1, 0);
+  const tv = Math.tan(cam.fov * Math.PI / 360), th = tv * G.width() / G.height();
+  let dist = 80;   // each node (with room for its name) must fit both across and up-down
+  ns.forEach(n => { const v = new THREE.Vector3(n.x - c[0], n.y - c[1], (n.z || 0) - c[2]);
+    const dep = v.x * d[0] + v.y * d[1] + v.z * d[2];
+    dist = Math.max(dist, dep + (Math.abs(v.dot(up)) + 18) / tv, dep + (Math.abs(v.dot(right)) + 40) / th); });
+  G.cameraPosition({x: c[0] + d[0] * dist, y: c[1] + d[1] * dist, z: c[2] + d[2] * dist}, {x: c[0], y: c[1], z: c[2]}, ms);
+  if(ctl){ ctl.target.set(c[0], c[1], c[2]); } }
+G.onEngineStop(() => { if(refit){ fit(0); refit = false; } });   // no tween: a later fit must not race a running one
+// 2D is a flat tree: one row per level (project, teams, stages, tasks, and each stage's Commits a little lower),
+// every leaf its own column and a parent above the middle of its children. Deterministic, so links never cross;
+// a task hangs from its latest stage, and its link to an earlier stage is drawn faint (see side()).
+const ROW = {project: 0, team: -60, stage: -120, task: -180, commits: -215};
+function layout2D(){
+  const nodes = G.graphData().nodes, vis = new Set(nodes.map(n => n.id)), ch = {};
+  nodes.forEach(n => { const p = n.p.filter(q => vis.has(q)).pop(); n.__home = p; if(p) (ch[p] = ch[p] || []).push(n); });   // last visible parent: the latest stage
+  const order = {team: 0, stage: 1, task: 2, commits: 3};
+  const shared = n => n.p.filter(q => vis.has(q)).length > 1 ? 0 : 1;   // a task shared with an earlier stage goes first, next to it
+  Object.values(ch).forEach(list => list.sort((a, b) => order[a.t] - order[b.t] || shared(a) - shared(b) || a.id.localeCompare(b.id)));
+  const leaves = []; (function walk(n){ const c = ch[n.id] || []; if(!c.length && n.id !== 'P') leaves.push(n); c.forEach(walk); })(nodeObj['P']);
+  const xs = {}, SP = 48; leaves.forEach((n, i) => xs[n.id] = (i - (leaves.length - 1) / 2) * SP);
+  (function place(n){ const c = ch[n.id] || []; c.forEach(place);
+    if(c.length && xs[n.id] === undefined) xs[n.id] = c.reduce((a, k) => a + xs[k.id], 0) / c.length; })(nodeObj['P']);
+  nodes.forEach(n => { n.fx = xs[n.id] || 0; n.fy = ROW[n.t]; n.fz = 0; n.x = n.fx; n.y = n.fy; n.z = 0; });
+}
+// back to 3D: free x and z again (a little depth to start from, or everything stays on one plane), levels by height
+function layout3D(){ G.graphData().nodes.forEach((n, i) => { delete n.fx; delete n.fz; n.fy = Y[n.t]; n.y = n.fy; n.z = 40 * Math.sin(i * 2.4); }); }
+function setData(){ G.graphData(build()); if(!three) layout2D(); }
+function frameSoon(){ [1200, 2600].forEach(ms => setTimeout(() => fit(0), ms)); }   // also if the engine event is late
+setData(); frameSoon();
+window.bitabuView = G; window.bitabuFit = fit;   // for screenshots: G.renderer().domElement holds the picture
 
 function draw(){
   const cam = G.camera().position, data = G.graphData();
@@ -297,22 +344,21 @@ const bN = document.getElementById('bNames');
 bN.onclick = () => { names = names === 'auto' ? 'all' : names === 'all' ? 'off' : 'auto'; bN.textContent = 'Names: ' + names; bN.classList.toggle('on', names !== 'auto'); };
 const bD = document.getElementById('bDim');
 bD.onclick = () => { three = !three;
-  // 2D: flatten every node onto z = 0, look at it from the front, and stop rotation; 3D: free z and rotation again
-  G.graphData().nodes.forEach(n => { if(three){ delete n.fz; } else { n.z = 0; n.vz = 0; n.fz = 0; } });
-  G.numDimensions(three ? 3 : 2);
+  if(three){ layout3D(); } else { layout2D(); }
+  G.numDimensions(three ? 3 : 2); relabel(); G.linkColor(linkCol).linkWidth(G.linkWidth()).linkCurvature(G.linkCurvature());
   if(ctl){ ctl.enableRotate = three; }
-  if(!three){ const t = ctl ? ctl.target : {x: 0, y: 0}; G.cameraPosition({x: t.x, y: t.y, z: G.camera().position.distanceTo(t)}, {x: t.x, y: t.y, z: 0}, 0); }
+  if(!three) fit(0);
   bD.textContent = three ? '2D' : '3D'; bD.classList.toggle('on', !three); refit = true; frameSoon(); };
 const bA = document.getElementById('bAll'), bC = document.getElementById('bAct');
-bA.onclick = () => { exp = new Set(Object.keys(kids)); refit = true; G.graphData(build()); frameSoon(); bA.classList.add('on'); bC.classList.remove('on'); };
-bC.onclick = () => { exp = defaultExp(); refit = true; G.graphData(build()); frameSoon(); bC.classList.add('on'); bA.classList.remove('on'); };
+bA.onclick = () => { exp = new Set(Object.keys(kids)); refit = true; setData(); frameSoon(); bA.classList.add('on'); bC.classList.remove('on'); };
+bC.onclick = () => { exp = defaultExp(); refit = true; setData(); frameSoon(); bC.classList.add('on'); bA.classList.remove('on'); };
 if(/\ball\b/.test(location.hash)){   // graph.html#all: everything open and every name shown (screenshots, recordings)
   names = 'all'; bN.textContent = 'Names: all'; bN.classList.add('on'); bA.onclick(); }
 const stEl = document.getElementById('st'), toast = document.getElementById('toast');
 const staleCount = () => (n => n + (n === 1 ? ' stale task' : ' stale tasks'))(DATA.tasks.filter(k => k.status === 'stale').length);
 function status(){ stEl.textContent = (LIVE ? 'live · refresh 5 s · last ' + new Date().toLocaleTimeString() : 'generated ' + new Date(DATA.generated_at).toLocaleString()) +
   ' · ' + staleCount() + ' · read-only'; }
-function relabel(){ G.graphData().nodes.forEach(n => { if(n.__sprite) n.__sprite.text = n.t === 'team' ? teamTxt(n) : n.l; }); }
+function relabel(){ G.graphData().nodes.forEach(n => { if(n.__sprite){ n.__sprite.text = label(n); size2(n, n.__sprite); } }); }
 function say(text){ toast.textContent = text; toast.style.display = 'block'; clearTimeout(say.t); say.t = setTimeout(() => toast.style.display = 'none', 4000); }
 const sig = d => JSON.stringify([d.teams.map(t => [t.key, t.last, t.chats]), d.stages, d.tasks, d.log]);
 function changes(a, b){
@@ -324,7 +370,7 @@ function changes(a, b){
 }
 async function poll(){
   try { const next = await fetch('data.json?t=' + Date.now(), {cache: 'no-store'}).then(r => r.json());
-    if(sig(next) !== sig(DATA)){ const msg = changes(DATA, next); DATA = next; load(); G.graphData(build()); say(msg); }
+    if(sig(next) !== sig(DATA)){ const msg = changes(DATA, next); DATA = next; load(); setData(); say(msg); }
   } catch(e) { stEl.textContent = 'live · server not reachable (' + e.message + ')'; return; }
   relabel(); status(); }
 status();
@@ -336,7 +382,7 @@ document.getElementById('q').addEventListener('keydown', e => { if(e.key !== 'En
   const hit = D.find(n => (n.t === 'task' || n.t === 'stage') && n.l.toLowerCase().includes(v));
   if(!hit){ say('no task or stage matches "' + e.target.value + '"'); return; }
   const anc = [hit.id]; for(let i = 0; i < anc.length; i++) byId[anc[i]].p.forEach(q => { exp.add(q); anc.push(q); });
-  G.graphData(build());
+  setData();
   setTimeout(() => { const n = nodeObj[hit.id]; if(n && n.x !== undefined){ const d = 70, k = 1 + d / Math.hypot(n.x, n.y, n.z || 1);
     G.cameraPosition({x: n.x * k, y: n.y * k, z: (n.z || 1) * k + d}, n, 1200); show(n); } }, 1600); });
 })();

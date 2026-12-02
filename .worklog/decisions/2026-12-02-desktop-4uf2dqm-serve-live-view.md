@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-02-desktop-4uf2dqm-serve-live-view
-status: proposed
+status: confirmed
 stage: STAGE_05H
 affects:
   - src/bitabu/graph_html.py
