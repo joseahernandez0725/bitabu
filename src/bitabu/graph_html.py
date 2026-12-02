@@ -133,12 +133,12 @@ const info = {
 };
 
 // ------------------------------------------------------------------ look
-const col = n => n.t === 'project' ? '#F1EFE8' : n.t === 'team' ? (isActive(n.team) ? '#2FC46B' : '#1E7A44')   // teams are green: bright when active (< 5 min), dark when idle
+const col = n => n.t === 'project' ? '#F1EFE8' : n.t === 'team' ? (isActive(n.team) ? '#F4B400' : '#8C6D1F')   // teams are amber: bright when active (< 5 min), dark when idle
   : n.t === 'stage' ? (n.stage.status === 'open' ? '#7F77DD' : '#534AB7')
   : n.t === 'task' ? (n.task.status === 'stale' ? '#E24B4A' : n.task.status === 'closed' ? '#5F5E5A' : '#639922') : '#888780';
 const size = n => ({project:8 * 1.1, team:4.2 * 1.1, stage:2.5, task:1.6, commits:1.1})[n.t];
 const rad = n => Math.cbrt(size(n)) * 3;
-const LEVEL = 45, Y = {project:2 * LEVEL, team:LEVEL, stage:0, task:-LEVEL, commits:-LEVEL * 0.75};
+const LEVEL = 45, Y = {project:2 * LEVEL, team:LEVEL, stage:0, task:-LEVEL, commits:-LEVEL * 1.5};   // commits: half a level below the tasks
 const TH = {project:5.5 * 1.1, team:4.2 * 1.1, stage:3.2, task:2.6, commits:2.4};
 const isUp = n => n.t === 'project' || n.t === 'team';
 const teamTxt = n => n.l + ' · ' + ago(n.team.last);
@@ -150,7 +150,7 @@ function defaultExp(){
     DATA.stages.filter(s => s.owner === teams[0].key && s.status === 'open').forEach(s => exp.add('S:' + s.name)); }
   return exp;
 }
-let exp = defaultExp(), names = 'auto';
+let exp = defaultExp(), names = 'auto', three = true;
 const nodeObj = {};
 function build(){
   const vis = new Set(), st = ['P'];
@@ -181,7 +181,12 @@ G.nodeThreeObjectExtend(true).nodeThreeObject(n => {
   const off = rad(n) + s.textHeight * 0.9; s.position.y = isUp(n) ? off : -off;
   s.material.depthWrite = true; s.material.alphaTest = 0.1;      // names sit in the scene: nearer things hide farther ones
   n.__sprite = s; return s; });
-G.d3Force('charge').strength(n => n.t === 'task' ? -320 : -140); G.d3Force('link').distance(l => (l.target.t || '') === 'task' ? 40 : 28);
+G.d3Force('charge').strength(n => n.t === 'task' ? -320 : n.t === 'commits' ? 0 : -140);
+G.d3Force('link').distance(l => (l.target.t || '') === 'task' ? 40 : 28);
+// each stage's "Commits" sits straight below its stage: same x and z, on its own level
+G.d3Force('commitsUnderStage', () => { G.graphData().nodes.forEach(n => { if(n.t !== 'commits') return;
+  const s = nodeObj[n.p[0]]; if(!s || s.x === undefined) return;
+  n.x = s.x; n.vx = 0; if(three){ n.z = s.z; n.vz = 0; } }); });
 const ctl = G.controls();
 // OrbitControls: event.button 0/1/2 -> mouseButtons.LEFT/MIDDLE/RIGHT -> THREE.MOUSE action (ROTATE 0, DOLLY 1, PAN 2).
 // Left rotates, wheel pressed and right button move the view, the wheel zooms. (TrackballControls compares
@@ -209,8 +214,14 @@ draw();
 
 const bN = document.getElementById('bNames');
 bN.onclick = () => { names = names === 'auto' ? 'all' : names === 'all' ? 'off' : 'auto'; bN.textContent = 'Names: ' + names; bN.classList.toggle('on', names !== 'auto'); };
-let three = true; const bD = document.getElementById('bDim');
-bD.onclick = () => { three = !three; G.numDimensions(three ? 3 : 2); bD.textContent = three ? '2D' : '3D'; setTimeout(() => G.zoomToFit(600, 40), 900); };
+const bD = document.getElementById('bDim');
+bD.onclick = () => { three = !three;
+  // 2D: flatten every node onto z = 0, look at it from the front, and stop rotation; 3D: free z and rotation again
+  G.graphData().nodes.forEach(n => { if(three){ delete n.fz; } else { n.z = 0; n.vz = 0; n.fz = 0; } });
+  G.numDimensions(three ? 3 : 2);
+  if(ctl){ ctl.enableRotate = three; }
+  if(!three){ const t = ctl ? ctl.target : {x: 0, y: 0}; G.cameraPosition({x: t.x, y: t.y, z: G.camera().position.distanceTo(t)}, {x: t.x, y: t.y, z: 0}, 0); }
+  bD.textContent = three ? '2D' : '3D'; bD.classList.toggle('on', !three); refit = true; frameSoon(); };
 const bA = document.getElementById('bAll'), bC = document.getElementById('bAct');
 bA.onclick = () => { exp = new Set(Object.keys(kids)); refit = true; G.graphData(build()); frameSoon(); bA.classList.add('on'); bC.classList.remove('on'); };
 bC.onclick = () => { exp = defaultExp(); refit = true; G.graphData(build()); frameSoon(); bC.classList.add('on'); bA.classList.remove('on'); };
