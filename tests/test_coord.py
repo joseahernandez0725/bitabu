@@ -125,7 +125,7 @@ class CoordTests(unittest.TestCase):
         board = server.call("claims", {"session": B})
         self.assertIn("weekly job: src/job.py", board)
         self.assertIn("2 active chats", board)
-        self.assertIn("Released 1 claims", server.call("release", {"session": A}))
+        self.assertIn("Released 1 claim of", server.call("release", {"session": A}))
         self.assertIn("used mcp-", server.call("claim", {"task": "x", "files": ["src/other.py"]}))
 
 

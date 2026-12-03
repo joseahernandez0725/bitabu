@@ -141,7 +141,7 @@ class Server:
                 return coord.format_board(coord.board(self.repo), me=session)
             if name == "release":
                 n = coord.release(self.repo, session, list(args.get("files") or []) or None)
-                return f"Released {n} claims of session {session}."
+                return f"Released {n} claim{'' if n == 1 else 's'} of session {session}."
             files = list(args.get("files") or [])
             if not files:
                 raise ValueError("claim needs the files the task will touch")

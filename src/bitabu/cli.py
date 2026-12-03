@@ -28,7 +28,8 @@ def coord_command(repo: Path, args) -> int:
         for c in conflicts:
             print(f"  warning: {coord.warning([c])}")
     else:
-        print(f"released {coord.release(repo, session, args.files or None)} claims of {session}")
+        n = coord.release(repo, session, args.files or None)
+        print(f"released {n} claim{'' if n == 1 else 's'} of {session}")
     return 0
 
 
@@ -124,6 +125,29 @@ def log_command(repo: Path, args) -> int:
     return 0
 
 
+# Typographic characters in the answers, and their plain forms for output that is not UTF-8: on Windows a pipe or a
+# file gets the ANSI code page, and Git Bash or PowerShell then read it in another one ("—" came out as "�").
+PLAIN = str.maketrans({"—": "-", "–": "-", "…": "...", "→": "->", "·": "-", "×": "x", "“": '"', "”": '"', "’": "'"})
+
+
+class _Plain:
+    """stdout that writes the plain forms; everything else passes through."""
+    def __init__(self, stream):
+        self._s = stream
+
+    def write(self, text: str) -> int:
+        return self._s.write(text.translate(PLAIN))
+
+    def __getattr__(self, name):
+        return getattr(self._s, name)
+
+
+def plain_output_if_needed(cmd: str) -> None:
+    enc = (getattr(sys.stdout, "encoding", "") or "").lower().replace("-", "").replace("_", "")
+    if enc != "utf8" and cmd not in ("mcp", "hook", "query"):   # those speak JSON: their text is data, left as is
+        sys.stdout = _Plain(sys.stdout)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="bitabu", description="BitaBu: plan, record, coordinate. Organized work for AI agents, on Relate.")
     parser.add_argument("--repo", type=Path, default=Path("."), help="repository to read (default: .)")
@@ -192,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
     me = sub.add_parser("measure", help="dated token measurement: today's reading vs context_for, per file")
     me.add_argument("files", nargs="*", help="repo paths (default: the most changed code files)")
     me.add_argument("--limit", type=int, default=5)
-    gr = sub.add_parser("graph", help="the project as a 3D view (read-only): one offline HTML file, or live on localhost")
+    gr = sub.add_parser("graph", help="the project as a view you can turn: 3D, 2.5D or 2D (read-only); one offline HTML file, or live on localhost")
     gr.add_argument("--html", nargs="?", const="", default=None, metavar="FILE",
                     help="write the view (default: <repo>/.bitabu/graph.html)")
     gr.add_argument("--serve", nargs="?", const=8770, default=None, type=int, metavar="PORT",
@@ -221,6 +245,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("stats", help="count nodes by label")
 
     args = parser.parse_args(argv)
+    plain_output_if_needed(args.cmd)
     repo = args.repo.resolve()
     graph = (args.graph or default_graph(repo)).resolve()
     try:

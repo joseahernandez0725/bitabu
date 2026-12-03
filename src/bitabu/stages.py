@@ -21,6 +21,8 @@ STAGES_DOCS = "docs/stages"
 ID_IN_TEXT = re.compile(r"(?<![/\w-])\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9\-]*[a-z0-9](?![\w-]|\.\w)")
 PATH_IN_TEXT = re.compile(r"`([\w.\-]+(?:/[\w.\-]+)+)`")
 DRAFT_MARK = "<!-- draft:"
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"   # git's empty tree: the base when the opening is the first commit
+TITLE_MAX = 100
 
 
 def git(repo: Path, *args: str) -> str:
@@ -87,13 +89,30 @@ def git_facts(repo: Path, open_entry: worklog.Entry) -> GitFacts:
         facts.since = added[-1]
         log = git(repo, "log", "--reverse", "--no-merges", "--format=%H%x1f%s", f"{facts.since}..HEAD")
         facts.commits = [tuple(l.split("\x1f", 1)) for l in log.splitlines() if "\x1f" in l]
-        names = git(repo, "diff", "--name-only", "--diff-filter=d", f"{facts.since}..HEAD")  # not deleted
+        base = facts.since
+        # the opening may share its commit with the stage's first work: then that commit is the stage's too
+        own = [p for p in git(repo, "show", "--name-only", "--format=", facts.since).splitlines() if p.strip()]
+        if any(p != open_entry.path for p in own):
+            facts.commits.insert(0, (facts.since, git(repo, "log", "-1", "--format=%s", facts.since).strip()))
+            base = git(repo, "rev-parse", "--verify", "--quiet", facts.since + "^").strip() or EMPTY_TREE
+        names = git(repo, "diff", "--name-only", "--diff-filter=d", base, "HEAD")  # not deleted
         facts.files = sorted(p for p in names.splitlines() if p and not p.startswith(worklog.WORKLOG_DIR + "/"))
     facts.uncommitted = len([l for l in git(repo, "status", "--porcelain").splitlines() if l.strip()])
     return facts
 
 
 # --------------------------------------------------------------------------- draft
+def stage_title(goal: str) -> str:
+    """The goal as the person wrote it (a goal may start with a command name, so no capital is added); a long one is
+    cut where a clause ends (": " or ", "), or else between words."""
+    title = goal.split(";")[0].strip() or "stage"
+    if len(title) <= TITLE_MAX:
+        return title
+    head = title[:TITLE_MAX]
+    cut = max(head.rfind(": "), head.rfind(", "))
+    return head[:cut] if cut >= 30 else head.rsplit(" ", 1)[0].rstrip(",:") + " …"
+
+
 def draft(repo: Path, wl: worklog.Worklog, stage: str, today: str) -> str:
     op = opening(wl, stage)
     goal = op.body.split(":", 1)[-1].strip() if op else ""
@@ -103,10 +122,7 @@ def draft(repo: Path, wl: worklog.Worklog, stage: str, today: str) -> str:
     handovers = [e for e in entries if e.type == "handover"]
     facts = git_facts(repo, op) if op else GitFacts()
 
-    title = goal.split(";")[0].strip() or "stage"
-    if len(title) > 70:
-        title = title[:69].rsplit(" ", 1)[0].rstrip(",") + " …"
-    out = [f"# {stage} — {title[:1].upper() + title[1:]}", "",
+    out = [f"# {stage} — {stage_title(goal)}", "",
            f"Closed {today} · machine `{writer.machine_name()}`.",
            "This document is a snapshot and is not edited after closing. What is true today lives in `.worklog/`.",
            "", f"{DRAFT_MARK} written by `bitabu stage close` from the log and git. Fill in the paragraph, add what "

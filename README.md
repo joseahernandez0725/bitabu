@@ -24,7 +24,7 @@ pip install -e .            # from this repository
 bitabu demo                 # creates ./bitabu-demo
 cd bitabu-demo
 bitabu stale                # task 2 is stale: its code changed, its spec lines did not
-bitabu stale --docs         # docs/payments.md is stale
+bitabu stale --docs         # docs/payments.md and the design spec are stale
 bitabu context src/payments.py
 bitabu claim "Receipts" src/receipts.py    # then, in a second terminal: bitabu claims
 bitabu stage close          # drafts the stage document from the log and git

@@ -153,6 +153,9 @@ def rel(path: str) -> str:
     return path.split("/", 1)[1] if "/" in (path or "") else path
 
 
+FILES_SHOWN = 10   # files listed per stale task or doc before "… N more files"
+
+
 def _short(text: str, n: int = 110) -> str:
     text = " ".join((text or "").split())
     if len(text) <= n:
@@ -182,12 +185,12 @@ def format_stale_tasks(rows: list[dict], limit: int = 20) -> str:
         out.append(f"\n- {r['task']} — {_short(r['title'], 80)}")
         out.append(f"  done in {r['done_in']['sha'][:7]} ({r['done_in']['date'][:10]})"
                    + (f"; covers {', '.join(reqs)}" if reqs else ""))
-        for f in r["files"][:3]:
+        for f in r["files"][:FILES_SHOWN]:
             c = f["changes"][-1]
             more = f" (+{len(f['changes']) - 1} earlier)" if len(f["changes"]) > 1 else ""
             out.append(f"  {rel(f['file'])}: changed in {_commit(c)}{more}")
-        if len(r["files"]) > 3:
-            out.append(f"  … {len(r['files']) - 3} more files")
+        if len(r["files"]) > FILES_SHOWN:
+            out.append(f"  … {len(r['files']) - FILES_SHOWN} more files")
     if len(rows) > limit:
         out.append(f"\n… and {len(rows) - limit} more.")
     return "\n".join(out)
@@ -200,10 +203,10 @@ def format_stale_docs(rows: list[dict], limit: int = 15) -> str:
     for r in rows[:limit]:
         out.append(f"\n- {rel(r['doc'])} ({r['kind']}), last edited {r['last_changed']['sha'][:7]} "
                    f"{r['last_changed']['date'][:10]}; {_n(r['weight'], 'later change')}")
-        for f in r["files"][:3]:
+        for f in r["files"][:FILES_SHOWN]:
             out.append(f"  {rel(f['file'])}: latest {_commit(f['changes'][-1])}")
-        if len(r["files"]) > 3:
-            out.append(f"  … {len(r['files']) - 3} more files")
+        if len(r["files"]) > FILES_SHOWN:
+            out.append(f"  … {len(r['files']) - FILES_SHOWN} more files")
     if len(rows) > limit:
         out.append(f"\n… and {len(rows) - limit} more.")
     return "\n".join(out)

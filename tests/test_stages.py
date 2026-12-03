@@ -89,6 +89,22 @@ class StageTests(unittest.TestCase):
         with self.assertRaises(writer.LogError):
             writer.propose(self.repo, "pitfall", "Late note", today=DAY)  # nothing open to add to
 
+    def test_opening_shares_a_commit_with_the_work(self):
+        stages.open_stage(self.repo, "STAGE_02A", "bitabu reminders: weekly, for every client", today=DAY)
+        write(self.repo, "src/job.py", "A = 2\n")
+        self.commit("reminders, with the opening")           # opening and work in one commit
+        text = (self.repo / stages.close_stage(self.repo, today=DAY).doc).read_text(encoding="utf-8")
+        self.assertIn("reminders, with the opening", text)   # that commit is the stage's
+        self.assertIn("- `src/job.py`", text)
+        self.assertTrue(text.startswith("# STAGE_02A — bitabu reminders: weekly, for every client\n"))  # no capital added
+
+    def test_long_title_is_cut_where_a_clause_ends(self):
+        goal = "Graph view extras: bitabu graph --serve refreshing every 5 s, a pulse on claimed tasks, last activity time, search"
+        self.assertEqual(stages.stage_title(goal), "Graph view extras: bitabu graph --serve refreshing every 5 s, a pulse on claimed tasks")
+        self.assertEqual(stages.stage_title("Repository details: About text, topics, rename organized-work to bitabu"),
+                         "Repository details: About text, topics, rename organized-work to bitabu")   # fits: kept whole
+        self.assertTrue(stages.stage_title("word " * 40).endswith(" …"))
+
     def test_refusals(self):
         for name, goal, message in [("stage 3", "x", "is not STAGE_"), ("STAGE_01", "x", "already closed"),
                                     ("STAGE_02", "  ", "what the stage is for")]:

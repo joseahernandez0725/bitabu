@@ -4,7 +4,7 @@ Everything is made up (one invented bakery, invented people), local, with fixed 
 so the result is the same on every machine:
 
 - task 2 (card payments) is stale: its code changed later and nobody touched its lines;
-- docs/payments.md is stale: it describes src/payments.py, which changed after it;
+- docs/payments.md and the checkout design spec are stale: they describe files that changed after them;
 - task 4 (refunds) changed too, but that commit also revised the task's own lines
   (REVISITED), so it is not stale;
 - the log has two confirmed decisions, one confirmed pitfall, a closed stage and an open one.
@@ -260,7 +260,7 @@ def instructions(target: Path) -> str:
         f"Demo ready in {shown}", "Try:",
         f"  cd {shown}",
         "  bitabu stale                      # task 2 is stale: its code changed, its spec lines did not",
-        "  bitabu stale --docs               # docs/payments.md is stale",
+        "  bitabu stale --docs               # docs/payments.md and the design spec are stale",
         "  bitabu context src/payments.py    # the pitfall, the task, the stale doc, before you edit",
         "  bitabu claim \"Receipts\" src/receipts.py   # then, in a second terminal: bitabu claims",
         "  bitabu stage close                # drafts the stage document from the log and git",
