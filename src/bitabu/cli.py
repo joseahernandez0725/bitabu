@@ -27,9 +27,13 @@ def coord_command(repo: Path, args) -> int:
         print(f"{session} holds {', '.join(args.files)} for: {args.task}")
         for c in conflicts:
             print(f"  warning: {coord.warning([c])}")
-    else:
-        n = coord.release(repo, session, args.files or None)
+    elif args.files:
+        n = coord.release(repo, session, args.files)
         print(f"released {n} claim{'' if n == 1 else 's'} of {session}")
+    else:
+        # no files: this session is done, so it leaves the board too (a terminal has no session-end hook)
+        n = len(coord.end(repo, session))
+        print(f"released {n} claim{'' if n == 1 else 's'} of {session}; it left the board")
     return 0
 
 
@@ -209,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     cl.add_argument("task")
     cl.add_argument("files", nargs="+")
     cl.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""))
-    rl = sub.add_parser("release", help="let go of files (all of this session's if none given)")
+    rl = sub.add_parser("release", help="let go of files; with none, all of this session's, and it leaves the board")
     rl.add_argument("files", nargs="*")
     rl.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""))
     sub.add_parser("claims", help="active chats in this repository and what each one holds")

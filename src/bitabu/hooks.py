@@ -118,15 +118,25 @@ HOOK_EVENTS = ("session-start", "pre-edit", "post-edit", "session-end")
 def self_command() -> str:
     """How the agent should call this BitaBu: its bare name when that name finds this same program on PATH, else the
     program's full path. Installed in a virtual environment that is not active when the agent starts, a bare `bitabu`
-    names nothing, and hooks fail quietly by design."""
+    names nothing, and hooks fail quietly by design. An active virtual environment does not count: the bare name finds
+    it only because the person activated it in this shell, and a chat started later does not have it (found in a real
+    two-chat test on Linux)."""
     me = Path(sys.argv[0])
     me = next((c for c in (me, me.with_suffix(".exe")) if c.is_file()), None)
     if me is None or me.stem not in ("bitabu", "bi"):
         return "bitabu"
     found = shutil.which(me.stem)
-    if found and Path(found).resolve() == me.resolve():
+    if found and Path(found).resolve() == me.resolve() and not in_active_venv(Path(found)):
         return me.stem
     return '"' + me.resolve().as_posix() + '"'
+
+
+def in_active_venv(program: Path) -> bool:
+    """True when `program` sits in the scripts folder of the virtual environment this Python runs in."""
+    if sys.prefix == sys.base_prefix:
+        return False
+    scripts = Path(sys.prefix) / ("Scripts" if os.name == "nt" else "bin")
+    return program.parent.resolve() == scripts.resolve()
 
 
 def claude_code_hooks(command: str) -> dict:

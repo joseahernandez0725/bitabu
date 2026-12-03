@@ -134,6 +134,8 @@ def claim(repo: Path, session: str, task: str, files: list[str]) -> list[dict]:
     with locked(repo) as data:
         now = _now()
         s = data["sessions"].setdefault(session, {"started": now, "machine": machine_name()})
+        if s.get("ended"):                   # a session that left the board comes back as a new one
+            s["started"] = now
         s["seen"], s["ended"] = now, None
         conflicts = [c for c in data["claims"] if c["file"] in files and c["session"] != session
                      and alive(data, c["session"], now)]

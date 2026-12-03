@@ -1,6 +1,7 @@
 """Pillar 3: two chats in the same repository (also in separate worktrees) see each other."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -8,9 +9,12 @@ import sys
 import tempfile
 import threading
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from bitabu import coord, hooks
+from bitabu.cli import main
 from bitabu.mcp_server import Server
 from test_build import git, write
 
@@ -125,6 +129,40 @@ class CoordTests(unittest.TestCase):
         hooks.install_claude_code(self.repo, "bitabu")
         data = json.loads((self.repo / ".claude" / "settings.local.json").read_text(encoding="utf-8"))["hooks"]
         self.assertEqual([h["hooks"][0]["command"] for h in data["SessionStart"]], ["bitabu hook session-start"])
+
+    def test_install_writes_the_full_path_from_an_active_venv(self):
+        # activated in this shell, the bare name finds the venv; a chat started later would not (found on Linux)
+        venv = Path(self.tmp.name) / "venv"
+        program = venv / ("Scripts" if os.name == "nt" else "bin") / "bitabu"
+        write(venv, program.relative_to(venv).as_posix(), "")
+        elsewhere = Path(self.tmp.name) / "local-bin" / "bitabu"
+        write(elsewhere.parent.parent, "local-bin/bitabu", "")
+        with mock.patch.object(sys, "argv", [str(program)]), mock.patch.object(sys, "prefix", str(venv)), \
+                mock.patch.object(sys, "base_prefix", str(Path(self.tmp.name) / "base")):
+            with mock.patch.object(hooks.shutil, "which", return_value=str(program)):
+                self.assertEqual(hooks.self_command(), '"' + program.resolve().as_posix() + '"')
+            with mock.patch.object(sys, "argv", [str(elsewhere)]), \
+                    mock.patch.object(hooks.shutil, "which", return_value=str(elsewhere)):
+                self.assertEqual(hooks.self_command(), "bitabu")   # on PATH outside the venv (pipx): bare name
+
+    def test_cli_release_without_files_leaves_the_board(self):
+        def run(*args: str) -> str:
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(main(["--repo", str(self.repo), *args]), 0)
+            return out.getvalue()
+        run("claim", "--session", "cli-test", "Receipts", "src/job.py", "src/other.py")
+        self.assertIn("released 1 claim of cli-test\n", run("release", "--session", "cli-test", "src/other.py"))
+        self.assertIn("cli-test", run("claims"))                              # one file released: still working
+        self.assertIn("released 1 claim of cli-test; it left the board", run("release", "--session", "cli-test"))
+        self.assertIn("No other chat is working", run("claims"))
+        coord.end(self.repo, "cli-test")
+        data = json.loads(coord.store_path(self.repo).read_text(encoding="utf-8"))
+        data["sessions"]["cli-test"]["started"] -= 3600
+        coord.store_path(self.repo).write_text(json.dumps(data), encoding="utf-8")
+        run("claim", "--session", "cli-test", "Receipts", "src/job.py")
+        self.assertIn("cli-test on", run("claims"))
+        self.assertIn("started just now", run("claims"))                      # back as a new session
 
     def test_hook_reads_utf8_in_a_path_with_accents(self):
         # the agent sends UTF-8; a Windows pipe would otherwise be decoded in the ANSI code page

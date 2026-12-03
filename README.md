@@ -196,6 +196,7 @@ who is working and which files each one holds, shared by every worktree and neve
 bitabu hooks install      # Claude Code: session start, before and after editing a file, session end
 bitabu claim "Receipts" src/receipts.py
 bitabu claims
+bitabu release            # from a terminal: done, its files are released and it leaves the board
 ```
 
 A chat that starts is told its session id, who else is working and what changed since the last chat on this machine
@@ -234,8 +235,9 @@ once with the reason, and goes through if it is made again after you agree: a wa
 | `propose_decision`, `propose_pitfall` | Record a decision or pitfall (a person confirms it) |
 | `claim`, `release`, `claims` | Take files for a task; see who holds what |
 
-For Claude Code: `claude mcp add bitabu -- bitabu mcp`. If `bitabu` lives in a virtual environment that is not active
-when the agent starts, `bitabu hooks install` writes the hooks with its full path and prints this line with it too.
+For Claude Code: `claude mcp add bitabu -- bitabu mcp`. If `bitabu` lives in a virtual environment, active or not when
+you run it, `bitabu hooks install` writes the hooks with its full path and prints this line with it too: a chat started
+later does not have your shell's virtual environment.
 Other agents take the same command in their MCP settings; it is tested with Claude Code.
 
 ## Install
