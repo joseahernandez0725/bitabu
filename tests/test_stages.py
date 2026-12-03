@@ -98,6 +98,20 @@ class StageTests(unittest.TestCase):
         self.assertIn("- `src/job.py`", text)
         self.assertTrue(text.startswith("# STAGE_02A — bitabu reminders: weekly, for every client\n"))  # no capital added
 
+    def test_last_closed_is_the_latest_not_the_highest_name(self):
+        for name in ("STAGE_07", "STAGE_05J"):              # 07 closed first, 05J after it, on the same day
+            stages.open_stage(self.repo, name, f"work of {name}", today=DAY)
+            self.commit(f"open {name}")
+            doc = self.repo / stages.close_stage(self.repo, today=DAY).doc
+            text = doc.read_text(encoding="utf-8")
+            text = (text.replace("_One paragraph: what was built or learned, and why it matters._", "Done.")
+                    .replace("_What is left, and what the next stage starts with._", "Nothing.")
+                    .replace(next(l for l in text.splitlines() if l.startswith(stages.DRAFT_MARK)), ""))
+            doc.write_text(text, encoding="utf-8")
+            self.assertTrue(stages.close_stage(self.repo, today=DAY).entry)
+            self.commit(f"close {name}")
+        self.assertIn("Last closed: STAGE_05J.", stages.status(self.repo))
+
     def test_long_title_is_cut_where_a_clause_ends(self):
         goal = "Graph view extras: bitabu graph --serve refreshing every 5 s, a pulse on claimed tasks, last activity time, search"
         self.assertEqual(stages.stage_title(goal), "Graph view extras: bitabu graph --serve refreshing every 5 s, a pulse on claimed tasks")

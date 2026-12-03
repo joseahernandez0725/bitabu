@@ -232,12 +232,24 @@ def close_stage(repo: Path, stage: str = "", today: str | None = None) -> CloseR
     return CloseResult(stage, rel, drafted=False, entry=entry_id)
 
 
+def last_closed(repo: Path, wl: worklog.Worklog) -> str:
+    """The stage closed last: by the closing entry's date, then by when git took it in (not yet committed = newest).
+    Not by name: stages are not always closed in name order (STAGE_05J after STAGE_07)."""
+    closings = [e for e in wl.entries.values() if e.type == "stage" and e.status == "closed"]
+    if not closings:
+        return ""
+    def when(e: worklog.Entry) -> tuple[str, int]:
+        added = git(repo, "log", "--diff-filter=A", "--format=%ct", "--", e.path).split()
+        return e.id[:10], int(added[-1]) if added else 2 ** 62
+    return max(closings, key=when).stage
+
+
 def status(repo: Path) -> str:
     wl = worklog.load(repo.resolve())
     stage = writer.open_stage(wl)
     if not stage:
-        last = sorted(wl.closed_stages())
-        return "No open stage." + (f" Last closed: {last[-1]}." if last else "") + \
+        last = last_closed(repo.resolve(), wl)
+        return "No open stage." + (f" Last closed: {last}." if last else "") + \
             " Open one with: bitabu stage open STAGE_<NN>[letter] \"goal\""
     entries = stage_entries(wl, stage)
     count = lambda t: sum(1 for e in entries if e.type == t and wl.current(e.id))  # noqa: E731

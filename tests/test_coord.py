@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -116,6 +119,24 @@ class CoordTests(unittest.TestCase):
         self.assertEqual([e.get("matcher") for e in pre], ["Bash", hooks.EDIT_TOOLS])
         self.assertEqual(pre[1]["hooks"][0]["command"], "bitabu hook pre-edit")
         self.assertEqual(set(data["hooks"]), {"SessionStart", "PreToolUse", "PostToolUse", "SessionEnd"})
+
+    def test_install_replaces_its_entries_whatever_the_path(self):
+        hooks.install_claude_code(self.repo, '"C:/venv/Scripts/bitabu.exe"')
+        hooks.install_claude_code(self.repo, "bitabu")
+        data = json.loads((self.repo / ".claude" / "settings.local.json").read_text(encoding="utf-8"))["hooks"]
+        self.assertEqual([h["hooks"][0]["command"] for h in data["SessionStart"]], ["bitabu hook session-start"])
+
+    def test_hook_reads_utf8_in_a_path_with_accents(self):
+        # the agent sends UTF-8; a Windows pipe would otherwise be decoded in the ANSI code page
+        repo = Path(self.tmp.name) / "José Ñandú"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        payload = json.dumps({"session_id": A, "cwd": str(repo)}, ensure_ascii=False).encode("utf-8")
+        code = "import sys; from bitabu.cli import main; sys.exit(main(['hook', 'session-start']))"
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+        out = subprocess.run([sys.executable, "-c", code], input=payload, capture_output=True, env=env)
+        self.assertEqual(out.returncode, 0)
+        self.assertIn(f"this chat is session {A}", json.loads(out.stdout)["hookSpecificOutput"]["additionalContext"])
 
     def test_mcp_tools(self):
         server = Server(self.repo, Path(self.tmp.name) / "no-graph")

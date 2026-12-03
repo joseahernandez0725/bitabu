@@ -228,7 +228,8 @@ def main(argv: list[str] | None = None) -> int:
     hi = sub.add_parser("hooks", help="install the hooks for an agent")
     hi.add_argument("action", choices=("install", "show"))
     hi.add_argument("--agent", choices=("claude-code",), default="claude-code")
-    hi.add_argument("--command", default="bitabu", help="how the hook calls BitaBu (default: bitabu)")
+    hi.add_argument("--command", help="how the hook calls BitaBu (default: bitabu, or this program's full path when "
+                                      "`bitabu` on PATH is not this program; with --shared: bitabu)")
     hi.add_argument("--shared", action="store_true",
                     help="write .claude/settings.json (committed) instead of settings.local.json")
     st = sub.add_parser("stage", help="open and close stages (a person's step)")
@@ -271,11 +272,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "hook":
             return hooks.main(args.event)
         if args.cmd == "hooks":
+            # a committed settings.json is shared by every machine: no path of this one in it
+            command = args.command or ("bitabu" if args.shared else hooks.self_command())
             if args.action == "show":
-                print(json.dumps({"hooks": hooks.claude_code_hooks(args.command)}, indent=2))
+                print(json.dumps({"hooks": hooks.claude_code_hooks(command)}, indent=2))
             else:
-                path = hooks.install_claude_code(repo, args.command, local=not args.shared)
-                print(f"hooks installed in {path}\n  they take effect in chats started from now on")
+                path = hooks.install_claude_code(repo, command, local=not args.shared)
+                print(f"hooks installed in {path}\n  they take effect in chats started from now on\n"
+                      f"  the MCP tools, once per repository: claude mcp add bitabu -- {command} mcp")
             return 0
         if args.cmd == "measure":
             if not graph.exists():

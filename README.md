@@ -234,8 +234,9 @@ once with the reason, and goes through if it is made again after you agree: a wa
 | `propose_decision`, `propose_pitfall` | Record a decision or pitfall (a person confirms it) |
 | `claim`, `release`, `claims` | Take files for a task; see who holds what |
 
-For Claude Code: `claude mcp add bitabu -- bitabu mcp`. Other agents take the same command in their MCP settings; it is
-tested with Claude Code.
+For Claude Code: `claude mcp add bitabu -- bitabu mcp`. If `bitabu` lives in a virtual environment that is not active
+when the agent starts, `bitabu hooks install` writes the hooks with its full path and prints this line with it too.
+Other agents take the same command in their MCP settings; it is tested with Claude Code.
 
 ## Install
 

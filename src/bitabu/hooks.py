@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -99,7 +100,9 @@ def handle(event: str, payload: dict) -> dict | None:
 
 def main(event: str) -> int:
     try:
-        payload = json.loads(sys.stdin.read() or "{}")
+        # the agent sends UTF-8; on Windows sys.stdin would decode a pipe in the ANSI code page, and a path with
+        # "é" would then name no repository, so the hook did nothing (found with a fresh install under C:\Users\José …)
+        payload = json.loads(sys.stdin.buffer.read().decode("utf-8-sig", errors="replace") or "{}")
         reply = handle(event, payload)
         if reply:
             sys.stdout.write(json.dumps(reply))
@@ -109,6 +112,23 @@ def main(event: str) -> int:
 
 
 # --------------------------------------------------------------------------- install
+HOOK_EVENTS = ("session-start", "pre-edit", "post-edit", "session-end")
+
+
+def self_command() -> str:
+    """How the agent should call this BitaBu: its bare name when that name finds this same program on PATH, else the
+    program's full path. Installed in a virtual environment that is not active when the agent starts, a bare `bitabu`
+    names nothing, and hooks fail quietly by design."""
+    me = Path(sys.argv[0])
+    me = next((c for c in (me, me.with_suffix(".exe")) if c.is_file()), None)
+    if me is None or me.stem not in ("bitabu", "bi"):
+        return "bitabu"
+    found = shutil.which(me.stem)
+    if found and Path(found).resolve() == me.resolve():
+        return me.stem
+    return '"' + me.resolve().as_posix() + '"'
+
+
 def claude_code_hooks(command: str) -> dict:
     def entry(event: str, matcher: str | None = None) -> dict:
         e = {"hooks": [{"type": "command", "command": f"{command} hook {event}", "timeout": 10}]}
@@ -127,8 +147,8 @@ def install_claude_code(repo: Path, command: str = "bitabu", local: bool = True)
     settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     hooks = settings.setdefault("hooks", {})
     for event, entries in claude_code_hooks(command).items():
-        kept = [e for e in hooks.get(event, [])
-                if not any(" hook " in h.get("command", "") and "bitabu" in h.get("command", "")
+        kept = [e for e in hooks.get(event, [])     # BitaBu's own entries are replaced, whatever path they used
+                if not any(h.get("command", "").rstrip().endswith(tuple(f" hook {ev}" for ev in HOOK_EVENTS))
                            for h in e.get("hooks", []))]
         hooks[event] = kept + entries
     path.parent.mkdir(parents=True, exist_ok=True)
