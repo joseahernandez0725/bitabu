@@ -1,7 +1,7 @@
 ---
 type: pitfall
 id: 2026-12-03-jose-hooks-venv-active
-status: proposed
+status: confirmed
 stage: STAGE_05L
 affects:
   - src/bitabu/hooks.py
