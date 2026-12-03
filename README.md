@@ -61,7 +61,9 @@ bitabu graph --serve      # the same view live on http://127.0.0.1:8770, refresh
 Project, teams (amber; bright while they act), stages, tasks and each stage's commits, top to bottom; the stale task
 is red, and a task that sits in two stages has two lilac lines up. Click a stage or a team to open it, a task to see
 why it is stale and which decisions and pitfalls apply, the project for the log, "Commits" for each commit's effect;
-search a task or stage to fly to it. With `--serve`, a task someone claims gets a ring that pulses while that chat is
+search a task or stage to fly to it. Three buttons change the view: 3D to explore, 2.5D to read one part (stages
+around a cylinder that turns sideways; what faces you is bright and the back fades), 2D for a top view with the
+project in the centre. With `--serve`, a task someone claims gets a ring that pulses while that chat is
 active, teams show their last activity, and changes arrive as a short notice. On this machine that is real time;
 chats on other machines show up when they push and you pull. The view is read-only (`graph.html#all` opens
 everything with every name).
@@ -215,7 +217,7 @@ once with the reason, and goes through if it is made again after you agree: a wa
 | `bitabu stage open / status / close` | Stages and their documents |
 | `bitabu claim / release / claims` | The board of parallel chats |
 | `bitabu hooks install`, `bitabu hook <event>` | Claude Code hooks |
-| `bitabu graph --html [file]` | The project as a 3D view in one offline HTML file (read-only) |
+| `bitabu graph --html [file]` | The project as a 3D, 2.5D or 2D view in one offline HTML file (read-only) |
 | `bitabu graph --serve [port]` | The same view live on localhost, refreshed every 5 s |
 | `bitabu measure` | Per-file upper bound of tokens: today's reading against `context_for` |
 | `bitabu query "<cypher>"`, `bitabu stats` | Read-only Cypher on the graph; nodes by label |

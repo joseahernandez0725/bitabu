@@ -127,7 +127,7 @@ html,body{margin:0;background:#0b0d12;height:100%}
 <span style="flex:1"></span>
 <input id="q" placeholder="Search task or stage">
 <button id="bNames">Names: auto</button>
-<button id="bDim">2D</button>
+<button id="bV3" class="on" title="the graph in space: drag to turn it">3D</button><button id="bV25" title="stages around a cylinder: drag sideways to turn it">2.5D</button><button id="bV2" title="seen from above: the project in the centre, a ring per level">2D</button>
 <button id="bAll">Expand all</button>
 <button id="bAct" class="on">Active only</button>
 </div>
@@ -212,9 +212,9 @@ function at(iso){ if(!iso) return ''; const d = new Date(iso), today = new Date(
 const teamTxt = n => n.l + ' · ' + ago(n.team.last) + (n.team.last ? ' (' + at(n.team.last) + ')' : '');
 function shortName(n){ return n.t === 'team' ? n.team.name : n.t === 'stage' ? n.stage.name.replace('STAGE_', 'Stage ')
   : n.t === 'task' ? n.task.key : n.l; }
-const label = n => three ? (n.t === 'team' ? teamTxt(n) : n.l) : shortName(n);
+const label = n => view === '3d' ? (n.t === 'team' ? teamTxt(n) : n.l) : shortName(n);
 // 2D is seen from farther away, so its (short) names are drawn twice as tall
-function size2(n, s){ s.textHeight = TH[n.t] * (three ? 1 : 2); const off = rad(n) + s.textHeight * 0.9; s.position.y = isUp(n) ? off : -off; }
+function size2(n, s){ s.textHeight = TH[n.t] * (view === '2d' ? 2 : view === 'cyl' ? 1.6 : 1); const off = rad(n) + s.textHeight * 0.9; s.position.y = isUp(n) ? off : -off; }
 const claimActive = k => k.claim_last && Date.now() - ts(k.claim_last) < ACTIVE;
 
 function defaultExp(){
@@ -224,7 +224,7 @@ function defaultExp(){
     DATA.stages.filter(s => s.owner === teams[0].key && s.status === 'open').forEach(s => exp.add('S:' + s.name)); }
   return exp;
 }
-let exp = defaultExp(), names = 'auto', three = true;
+let exp = defaultExp(), names = 'auto', three = true, view = '3d';
 const nodeObj = {};
 function build(){
   const vis = new Set(), st = ['P'];
@@ -237,12 +237,7 @@ function build(){
 }
 
 const wrap = document.getElementById('wrap'), panel = document.getElementById('panel');
-// in 2D a link is "side" when it is not the one the node hangs from (a task ticked in one stage and changed in another)
-let hover = null;
-const lid = e => typeof e === 'object' ? e.id : e;
-const side = l => !three && nodeObj[lid(l.target)] && nodeObj[lid(l.target)].__home !== lid(l.source);
-const linkCol = l => side(l) ? (hover === lid(l.source) || hover === lid(l.target) ? 'rgba(175,169,236,0.9)' : 'rgba(175,169,236,0.12)')
-  : l.multi ? '#AFA9EC' : 'rgba(255,255,255,0.28)';
+const linkCol = l => l.multi ? '#AFA9EC' : 'rgba(255,255,255,0.28)';
 wrap.addEventListener('mousedown', e => { if(e.button === 1) e.preventDefault(); });   // no browser auto-scroll on wheel press
 wrap.addEventListener('auxclick', e => { if(e.button === 1) e.preventDefault(); });
 wrap.addEventListener('contextmenu', e => e.preventDefault());
@@ -252,8 +247,8 @@ function show(n){ panel.className = (n.t === 'project' || n.t === 'commits') ? '
 const G = ForceGraph3D({controlType: 'orbit'})(document.getElementById('g')).width(wrap.clientWidth).height(wrap.clientHeight)
   .backgroundColor('#0b0d12').showNavInfo(false).enableNodeDrag(false)
   .nodeRelSize(3).nodeVal(size).nodeColor(col).nodeOpacity(1).nodeResolution(16)
-  .linkColor(linkCol).linkWidth(l => l.multi && !side(l) ? .6 : 0).linkOpacity(.55).linkCurvature(l => side(l) ? .35 : 0)
-  .onNodeHover(n => { hover = n ? n.id : null; G.linkColor(linkCol); wrap.style.cursor = n ? 'pointer' : ''; })
+  .linkColor(linkCol).linkWidth(l => l.multi ? .6 : 0).linkOpacity(.55)
+  .onNodeHover(n => { wrap.style.cursor = n ? 'pointer' : ''; })
   .nodeLabel(n => '<div style="font-size:12px;background:#14171e;color:#eee;padding:3px 7px;border-radius:5px">' + esc(n.t === 'team' ? teamTxt(n) : n.l) + '</div>')
   .onNodeClick(n => { if(n.t !== 'project' && n.t !== 'commits' && kids[n.id]){ exp.has(n.id) ? exp.delete(n.id) : exp.add(n.id); refit = true; setData(); } show(n); })
   .onBackgroundClick(() => panel.style.display = 'none')
@@ -272,7 +267,7 @@ G.nodeThreeObjectExtend(true).nodeThreeObject(n => {
 G.d3Force('charge').strength(n => n.t === 'task' ? -320 : n.t === 'commits' ? 0 : -140);
 G.d3Force('link').distance(l => (l.target.t || '') === 'task' ? 40 : 28);
 // each stage's "Commits" sits straight below its stage: same x and z, on its own level
-G.d3Force('commitsUnderStage', () => { if(!three) return; G.graphData().nodes.forEach(n => { if(n.t !== 'commits') return;
+G.d3Force('commitsUnderStage', () => { if(view !== '3d') return; G.graphData().nodes.forEach(n => { if(n.t !== 'commits') return;
   const s = nodeObj[n.p[0]]; if(!s || s.x === undefined) return;
   n.x = s.x; n.vx = 0; if(three){ n.z = s.z; n.vz = 0; } }); });
 const ctl = G.controls();
@@ -285,9 +280,16 @@ let refit = true;   // frame the camera once the layout settles, at start and af
 // frame the camera from the nodes' own positions (zoomToFit measures the drawn objects, which can lag behind):
 // 3D keeps the current viewing direction, 2D looks straight down on the rings around the project
 function fit(ms){ const ns = G.graphData().nodes.filter(n => n.x !== undefined); if(!ns.length) return;
+  if(view === 'cyl'){ const R = Math.max(...ns.map(n => Math.hypot(n.x, n.z || 0))), ys = ns.map(n => n.y);
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2, h = Math.max(...ys) - Math.min(...ys), cam = G.camera(), t = ctl.target;
+    const tv = Math.tan(cam.fov * Math.PI / 360), dist = R + Math.max((h / 2 + 30) / tv, (R + 40) / (tv * G.width() / G.height()));
+    let a = Math.atan2(cam.position.x - t.x, cam.position.z - t.z); if(!isFinite(a)) a = 0;
+    const el = Math.PI / 2 - CYL_POLAR;   // the carousel's fixed look-down
+    G.cameraPosition({x: dist * Math.cos(el) * Math.sin(a), y: cy + dist * Math.sin(el), z: dist * Math.cos(el) * Math.cos(a)}, {x: 0, y: cy, z: 0}, ms);
+    ctl.target.set(0, cy, 0); return; }
   const cam = G.camera(), t = ctl ? ctl.target : new THREE.Vector3();
   const mid = k => { const v = ns.map(n => n[k] || 0); return (Math.min(...v) + Math.max(...v)) / 2; };
-  const c = three ? ['x', 'y', 'z'].map(mid) : [mid('x'), mid('y'), 0];
+  const c = three ? ['x', 'y', 'z'].map(mid) : [0, 0, 0];   // 2D: the project stays in the centre
   // look level at the tree (it stands upright), from wherever the user turned it around
   let d = three ? [cam.position.x - t.x, 0, cam.position.z - t.z] : [0, 0, 1];
   const len = Math.hypot(...d); d = len < 1e-6 ? [0, 0, 1] : d.map(v => v / len);
@@ -300,55 +302,117 @@ function fit(ms){ const ns = G.graphData().nodes.filter(n => n.x !== undefined);
   G.cameraPosition({x: c[0] + d[0] * dist, y: c[1] + d[1] * dist, z: c[2] + d[2] * dist}, {x: c[0], y: c[1], z: c[2]}, ms);
   if(ctl){ ctl.target.set(c[0], c[1], c[2]); } }
 G.onEngineStop(() => { if(refit){ fit(0); refit = false; } });   // no tween: a later fit must not race a running one
-// 2D is a flat tree: one row per level (project, teams, stages, tasks, and each stage's Commits a little lower),
-// every leaf its own column and a parent above the middle of its children. Deterministic, so links never cross;
-// a task hangs from its latest stage, and its link to an earlier stage is drawn faint (see side()).
-const ROW = {project: 0, team: -60, stage: -120, task: -180, commits: -215};
+// 2D is a top view: the project in the centre and a ring per level around it (teams, stages, tasks). Every task
+// and each stage's Commits get their own angle, a parent sits at the middle of its children, and the rings grow
+// with the number of tasks so neighbours stay ~48 apart. A task of several stages hangs from its latest stage, first
+// in its turn so it sits next to the stage before, and is linked to each of its stages. Faint circles mark the rings.
+let ringsObj = null;
+function drawRings(rs){ if(ringsObj){ G.scene().remove(ringsObj); ringsObj = null; } if(!rs) return;
+  ringsObj = new THREE.Group();
+  rs.forEach(r => { const pts = []; for(let i = 0; i <= 128; i++){ const a = 2 * Math.PI * i / 128; pts.push(new THREE.Vector3(r * Math.cos(a), r * Math.sin(a), -2)); }
+    ringsObj.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color: 0x232836}))); });
+  G.scene().add(ringsObj); }
 function layout2D(){
+  drawCylRings(null);
   const nodes = G.graphData().nodes, vis = new Set(nodes.map(n => n.id)), ch = {};
-  nodes.forEach(n => { const p = n.p.filter(q => vis.has(q)).pop(); n.__home = p; if(p) (ch[p] = ch[p] || []).push(n); });   // last visible parent: the latest stage
+  const many = n => n.t === 'task' && n.p.filter(q => vis.has(q)).length > 1;
+  nodes.forEach(n => { const p = n.p.filter(q => vis.has(q)).pop(); if(p) (ch[p] = ch[p] || []).push(n); });
   const order = {team: 0, stage: 1, task: 2, commits: 3};
-  const shared = n => n.p.filter(q => vis.has(q)).length > 1 ? 0 : 1;   // a task shared with an earlier stage goes first, next to it
-  Object.values(ch).forEach(list => list.sort((a, b) => order[a.t] - order[b.t] || shared(a) - shared(b) || a.id.localeCompare(b.id)));
+  Object.values(ch).forEach(list => list.sort((a, b) => order[a.t] - order[b.t] || (many(b) - many(a)) || a.id.localeCompare(b.id)));
   const leaves = []; (function walk(n){ const c = ch[n.id] || []; if(!c.length && n.id !== 'P') leaves.push(n); c.forEach(walk); })(nodeObj['P']);
-  const xs = {}, SP = 48; leaves.forEach((n, i) => xs[n.id] = (i - (leaves.length - 1) / 2) * SP);
-  (function place(n){ const c = ch[n.id] || []; c.forEach(place);
-    if(c.length && xs[n.id] === undefined) xs[n.id] = c.reduce((a, k) => a + xs[k.id], 0) / c.length; })(nodeObj['P']);
-  nodes.forEach(n => { n.fx = xs[n.id] || 0; n.fy = ROW[n.t]; n.fz = 0; n.x = n.fx; n.y = n.fy; n.z = 0; });
+  const N = Math.max(leaves.length, 1), rT = Math.max(165, N * 48 / (2 * Math.PI)), gap = rT / 3;
+  const R = {project: 0, team: gap, stage: 2 * gap, task: rT, commits: rT + 0.45 * gap};
+  const ang = {}; leaves.forEach((n, i) => ang[n.id] = -Math.PI / 2 + 2 * Math.PI * i / N);   // the first leaf at the top
+  const mean = as => Math.atan2(as.reduce((s, a) => s + Math.sin(a), 0), as.reduce((s, a) => s + Math.cos(a), 0));
+  (function place(n){ const c = ch[n.id] || []; c.forEach(place); if(c.length && ang[n.id] === undefined) ang[n.id] = mean(c.map(k => ang[k.id])); })(nodeObj['P']);
+  const put = (n, a, r) => { n.fx = n.x = r * Math.cos(a); n.fy = n.y = r * Math.sin(a); n.fz = n.z = 0; };
+  nodes.forEach(n => put(n, ang[n.id] || 0, R[n.t]));
+  drawRings([R.team, R.stage, R.task]);
 }
 // back to 3D: free x and z again (a little depth to start from, or everything stays on one plane), levels by height
-function layout3D(){ G.graphData().nodes.forEach((n, i) => { delete n.fx; delete n.fz; n.fy = Y[n.t]; n.y = n.fy; n.z = 40 * Math.sin(i * 2.4); }); }
-function setData(){ G.graphData(build()); if(!three) layout2D(); }
+function layout3D(){ drawRings(null); drawCylRings(null); G.graphData().nodes.forEach((n, i) => { delete n.fx; delete n.fz; n.fy = Y[n.t]; n.y = n.fy; n.z = 40 * Math.sin(i * 2.4); }); }
+// 2.5D: the stages stand around a cylinder in order (01, 02, ...), the project above the middle, each team above
+// the middle of its stages, tasks hanging under their stage, Commits below the tasks straight under its stage, with no line, and a task of several stages on a ring
+// below, between its stages. The camera turns only sideways, like a carousel.
+const CYL_POLAR = Math.PI * 0.47;   // the carousel is seen almost from the front, a few degrees from above
+const CYL = {project: 2 * LEVEL, team: LEVEL, stage: 0, task: -LEVEL, commits: -LEVEL * 1.6};   // Commits: below the tasks, straight under its stage
+let cylRings = null;
+function drawCylRings(R, ys){ if(cylRings){ G.scene().remove(cylRings); cylRings = null; } if(!R) return;
+  cylRings = new THREE.Group();   // a faint circle on each floor of the cylinder: stages, tasks, Commits
+  ys.forEach(y => { const pts = []; for(let i = 0; i <= 128; i++){ const a = 2 * Math.PI * i / 128; pts.push(new THREE.Vector3(R * Math.sin(a), y, R * Math.cos(a))); }
+    cylRings.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color: 0x2a3040}))); });
+  G.scene().add(cylRings); }
+function layoutCyl(){
+  drawRings(null);
+  const nodes = G.graphData().nodes, vis = new Set(nodes.map(n => n.id));
+  const many = n => n.t === 'task' && n.p.filter(q => vis.has(q)).length > 1;
+  const stages = nodes.filter(n => n.t === 'stage').sort((a, b) => a.id.localeCompare(b.id));
+  // every task hangs from its latest stage (a task of several stages first, next to the stage before, linked to
+  // each of its stages); each stage's Commits sits straight under its stage, below the tasks, with no line
+  const under = {}; nodes.forEach(n => { if(n.t === 'task'){ const p = n.p.filter(q => vis.has(q)).pop(); if(p) (under[p] = under[p] || []).push(n); } });
+  const order = n => many(n) ? 0 : 1;
+  const slots = []; stages.forEach(st => { const ks = (under[st.id] || []).sort((a, b) => order(a) - order(b) || a.id.localeCompare(b.id));
+    if(ks.length) ks.forEach(k => slots.push([st, k])); else slots.push([st, null]); });
+  const N = Math.max(slots.length, 1), R = Math.max(110, N * 46 / (2 * Math.PI)), ang = {}, put = (n, a, r, y) => {
+    n.fx = n.x = r * Math.sin(a); n.fz = n.z = r * Math.cos(a); n.fy = n.y = y; };
+  const sums = {}; slots.forEach(([st, k], i) => { const a = 2 * Math.PI * i / N; if(k) ang[k.id] = a;
+    (sums[st.id] = sums[st.id] || []).push(a); });
+  const mean = as => Math.atan2(as.reduce((s, a) => s + Math.sin(a), 0), as.reduce((s, a) => s + Math.cos(a), 0));
+  stages.forEach(st => { ang[st.id] = mean(sums[st.id]); });
+  nodes.forEach(n => {
+    if(n.t === 'project') put(n, 0, 0, CYL.project);
+    else if(n.t === 'stage') put(n, ang[n.id], R, CYL.stage);
+    else if(n.t === 'commits') put(n, ang[n.p[0]] || 0, R, CYL.commits);
+    else if(n.t === 'task') put(n, ang[n.id] || 0, R, CYL.task); });
+  const teams = nodes.filter(n => n.t === 'team');   // one team: on the axis, under the project; several: above their stages
+  teams.forEach(tm => { const as = stages.filter(st => st.p.includes(tm.id)).map(st => ang[st.id]);
+    put(tm, as.length ? mean(as) : 0, teams.length > 1 && as.length ? R * 0.45 : 0, CYL.team); });
+  drawCylRings(R, nodes.some(n => n.t === 'task') ? [CYL.stage, CYL.task, CYL.commits] : [CYL.stage, CYL.commits]);   // no tasks shown: no empty ring
+}
+function setData(){ G.graphData(build()); if(view === '2d') layout2D(); else if(view === 'cyl') layoutCyl(); }
 function frameSoon(){ [1200, 2600].forEach(ms => setTimeout(() => fit(0), ms)); }   // also if the engine event is late
 setData(); frameSoon();
-window.bitabuView = G; window.bitabuFit = fit;   // for screenshots: G.renderer().domElement holds the picture
+window.bitabuView = G; window.bitabuFit = fit; window.bitabuShade = shade;   // for screenshots: G.renderer().domElement holds the picture
 
-function draw(){
-  const cam = G.camera().position, data = G.graphData();
+// 2.5D focus: what faces the camera is bright, what is behind the cylinder fades almost away (nodes, names and links),
+// so turning the carousel brings one side into focus; elsewhere nearer things are a little brighter than farther ones
+function focus2_5(n, dc){ const r = Math.hypot(n.x, n.z || 0); if(r < 1) return 1;
+  const facing = (n.x * dc[0] + (n.z || 0) * dc[1]) / r, w = (facing + 1) / 2; return 0.06 + 0.94 * w * w * w; }
+// the graph may hand a node or link back its shared material (one per colour): each time, take a copy of its own
+function shade(){
+  const cam = G.camera().position, data = G.graphData(), t = ctl ? ctl.target : {x: 0, z: 0};
   const placed = data.nodes.filter(n => n.x !== undefined);
   const ds = placed.map(n => Math.hypot(cam.x - n.x, cam.y - n.y, cam.z - n.z));
   const dmin = Math.min(...ds), span = Math.max(Math.max(...ds) - dmin, 220);   // a fixed minimum depth scale: few nodes must not look dim
-  placed.forEach((n, i) => { const d = ds[i], f = 1 - 0.7 * (d - dmin) / span;
-    const o = n.__threeObj; if(o && o.material){ if(!o.__own){ o.material = o.material.clone(); o.__own = 1; } o.material.color.set(col(n)).multiplyScalar(f); }
+  const cyl = view === 'cyl', hl = Math.hypot(cam.x - t.x, cam.z - t.z) || 1, dc = [(cam.x - t.x) / hl, (cam.z - t.z) / hl];
+  placed.forEach((n, i) => { const d = ds[i], f = cyl ? focus2_5(n, dc) : 1 - 0.7 * (d - dmin) / span; n.__focus = f;
+    const o = n.__threeObj; if(o && o.material){ if(o.__mat !== o.material){ o.material = o.material.clone(); o.__mat = o.material; } o.material.color.set(col(n)).multiplyScalar(f); }
     if(n.__ring){ const k = n.task; n.__ring.visible = !!k.claimed_by;
       if(k.claimed_by){ n.__ring.quaternion.copy(G.camera().quaternion);   // always faces the camera
         if(claimActive(k)){ const ph = (Date.now() % 1400) / 1400; n.__ring.scale.setScalar(1 + 1.6 * ph); n.__ring.material.opacity = 0.95 * (1 - ph); }
         else { n.__ring.scale.setScalar(1); n.__ring.material.opacity = 0.45; } } }
     if(n.__sprite){ const want = names === 'all' || (names === 'auto' && (isUp(n) || d < 260));
-      n.__sprite.visible = names !== 'off' && want; n.__sprite.material.opacity = 1 - 0.55 * (d - dmin) / span; } });
-  requestAnimationFrame(draw);
+      n.__sprite.visible = names !== 'off' && want && (!cyl || f > 0.12);
+      n.__sprite.material.opacity = cyl ? f : 1 - 0.55 * (d - dmin) / span; } });
+  data.links.forEach(l => { const o = l.__lineObj; if(!o || !o.material) return;
+    o.visible = !(cyl && l.target.t === 'commits');   // 2.5D: Commits sits right under its stage, with no line
+    if(o.__mat !== o.material){ o.material = o.material.clone(); o.material.transparent = true; o.__mat = o.material; }
+    o.material.opacity = cyl ? 0.55 * Math.min(l.source.__focus || 1, l.target.__focus || 1) : 0.55; });
 }
+function draw(){ shade(); requestAnimationFrame(draw); }
 draw();
 
 const bN = document.getElementById('bNames');
 bN.onclick = () => { names = names === 'auto' ? 'all' : names === 'all' ? 'off' : 'auto'; bN.textContent = 'Names: ' + names; bN.classList.toggle('on', names !== 'auto'); };
-const bD = document.getElementById('bDim');
-bD.onclick = () => { three = !three;
-  if(three){ layout3D(); } else { layout2D(); }
-  G.numDimensions(three ? 3 : 2); relabel(); G.linkColor(linkCol).linkWidth(G.linkWidth()).linkCurvature(G.linkCurvature());
-  if(ctl){ ctl.enableRotate = three; }
-  if(!three) fit(0);
-  bD.textContent = three ? '2D' : '3D'; bD.classList.toggle('on', !three); refit = true; frameSoon(); };
+const bV = {'3d': document.getElementById('bV3'), cyl: document.getElementById('bV25'), '2d': document.getElementById('bV2')};
+function setView(v){ if(v === view) return; view = v; three = v !== '2d';
+  if(v === '3d') layout3D(); else if(v === 'cyl') layoutCyl(); else layout2D();
+  G.numDimensions(three ? 3 : 2); relabel();
+  if(ctl){ ctl.enableRotate = three;   // 2.5D turns like a carousel: sideways only, at a fixed slight look-down
+    ctl.minPolarAngle = v === 'cyl' ? CYL_POLAR : 0; ctl.maxPolarAngle = v === 'cyl' ? CYL_POLAR : Math.PI; }
+  if(v === 'cyl'){ const c = G.camera().position; G.cameraPosition({x: 0, y: c.y, z: 500}, {x: 0, y: 0, z: 0}, 0); ctl.target.set(0, 0, 0); }   // start in front
+  fit(0); Object.entries(bV).forEach(([k, b]) => b.classList.toggle('on', k === v)); refit = true; frameSoon(); }
+Object.entries(bV).forEach(([k, b]) => b.onclick = () => setView(k));
 const bA = document.getElementById('bAll'), bC = document.getElementById('bAct');
 bA.onclick = () => { exp = new Set(Object.keys(kids)); refit = true; setData(); frameSoon(); bA.classList.add('on'); bC.classList.remove('on'); };
 bC.onclick = () => { exp = defaultExp(); refit = true; setData(); frameSoon(); bC.classList.add('on'); bA.classList.remove('on'); };
