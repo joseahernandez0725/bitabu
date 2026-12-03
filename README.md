@@ -4,7 +4,7 @@
 BitaBu keeps a living spec, a stage log and a session board in a [Relate](https://relatedb.ai/) graph, so every chat
 starts from what is actually true.**
 
-[![CI](https://github.com/joseahernandez0725/organized-work/actions/workflows/ci.yml/badge.svg)](https://github.com/joseahernandez0725/organized-work/actions/workflows/ci.yml)
+[![CI](https://github.com/joseahernandez0725/bitabu/actions/workflows/ci.yml/badge.svg)](https://github.com/joseahernandez0725/bitabu/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 - **Plan:** it tells you which done tasks and which docs stopped matching the code, with the commit that did it, and
