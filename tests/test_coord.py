@@ -92,6 +92,20 @@ class CoordTests(unittest.TestCase):
         self.assertEqual(coord.holders(self.repo, "src/job.py", B), [])
         self.assertEqual(coord.board(self.repo).sessions, [])
 
+    def test_quiet_chat_is_pointed_out(self):
+        coord.claim(self.repo, A, "old work", ["src/job.py"])
+        coord.start(self.repo, B)
+        path = coord.store_path(self.repo)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for s in (A, B):
+            data["sessions"][s]["seen"] -= coord.QUIET_AFTER + 60
+        path.write_text(json.dumps(data), encoding="utf-8")
+        board = coord.format_board(coord.board(self.repo))
+        self.assertIn("aaaa1111 on", board)
+        self.assertIn("quiet for 11 min and still holds its files", board)
+        self.assertEqual(board.count("quiet for"), 1)                      # B holds nothing: not pointed out
+        self.assertEqual(coord.holders(self.repo, "src/job.py", B)[0]["session"], A)   # still held until 30 min
+
     def test_parallel_hooks_lose_nothing(self):
         files = [f"src/f{i}.py" for i in range(20)]
         threads = [threading.Thread(target=coord.claim, args=(self.repo, f"s{i}", "t", [f]))

@@ -10,7 +10,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, coord, queries, spec_edit, sync, writer
+from . import __version__, brief, coord, queries, spec_edit, sync, writer
 from .relate_client import Relate, RelateError
 
 PROTOCOL = "2025-06-18"
@@ -65,13 +65,28 @@ TOOLS = [
     {
         "name": "claim",
         "description": ("Take a task and the files it will touch, so other chats working in this repository are "
-                        "warned before editing them. A warning, not a lock. Use the session id that BitaBu gave "
-                        "this chat when it started. Returns the chats that already hold any of those files."),
+                        "warned before editing them. A warning, not a lock. Give a spec task key (e.g. checkout/2) "
+                        "to take that task: its files are taken for you and you get its brief (routes, the "
+                        "requirements that say when it is done, the verification command, what to read first). "
+                        "Editing a file outside what this chat took is then stopped once, to ask the person. "
+                        "Use the session id that BitaBu gave this chat when it started."),
         "inputSchema": {"type": "object", "properties": {
             "session": {"type": "string", "description": "This chat's session id (given at session start)."},
-            "task": {"type": "string", "description": "What this chat is doing, in a few words."},
-            "files": {"type": "array", "items": {"type": "string"}, "description": "Repo-relative paths."}},
-            "required": ["task", "files"]},
+            "task": {"type": "string", "description": "A spec task key such as checkout/2, or what this chat is "
+                                                      "doing in a few words."},
+            "files": {"type": "array", "items": {"type": "string"},
+                      "description": "Repo-relative paths: needed with a few words; added to a task's routes."}},
+            "required": ["task"]},
+    },
+    {
+        "name": "verify",
+        "description": ("Check the work of this chat before saying it is done: runs the verification command of the "
+                        "task(s) it took, then lists docs that mention the changed files and were not updated, a "
+                        "done task whose own lines were not revised, and log errors. It reports; the person decides. "
+                        "The result is shown on the board next to this chat."),
+        "inputSchema": {"type": "object", "properties": {
+            "session": {"type": "string", "description": "This chat's session id (given at session start)."},
+            "task": {"type": "string", "description": "One spec task key; default: the tasks this chat took."}}},
     },
     {
         "name": "release",
@@ -135,23 +150,20 @@ class Server:
             text = sync.summary(self.repo, self.graph)
             sync.mark(self.repo)
             return text
-        if name in ("claim", "release", "claims"):
+        if name in ("claim", "release", "claims", "verify"):
             session = args.get("session") or self.session
             if name == "claims":
                 return coord.format_board(coord.board(self.repo), me=session)
             if name == "release":
                 n = coord.release(self.repo, session, list(args.get("files") or []) or None)
                 return f"Released {n} claim{'' if n == 1 else 's'} of session {session}."
-            files = list(args.get("files") or [])
-            if not files:
-                raise ValueError("claim needs the files the task will touch")
-            conflicts = coord.claim(self.repo, session, args.get("task") or "unnamed task", files)
-            note = "" if args.get("session") else (f" (no session id given; used {session}: pass the id from "
+            if name == "verify":
+                return brief.verify_session(self.repo, self.graph, session, args.get("task") or "")[0]
+            text = brief.take(self.repo, self.graph, session, args.get("task") or "unnamed task",
+                              list(args.get("files") or []))
+            note = "" if args.get("session") else (f"\n(no session id given; used {session}: pass the id from "
                                                   "session start so the edit hooks recognise this chat)")
-            text = f"Session {session} holds {', '.join(files)} for: {args.get('task')}.{note}"
-            for c in conflicts:
-                text += "\nWARNING: " + coord.warning([c])
-            return text
+            return text + note
         if name == "spec_item":
             return spec_edit.item_text(self.repo, args.get("kind", ""), args.get("key", ""))
         if name == "propose_spec_change":

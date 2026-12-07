@@ -194,15 +194,39 @@ who is working and which files each one holds, shared by every worktree and neve
 
 ```sh
 bitabu hooks install      # Claude Code: session start, before and after editing a file, session end
-bitabu claim "Receipts" src/receipts.py
+bitabu claim checkout/3   # take a spec task: its files, and its brief
+bitabu claim "Receipts" src/receipts.py    # or files for a task named in a few words
 bitabu claims
+bitabu verify             # before saying it is done
 bitabu release            # from a terminal: done, its files are released and it leaves the board
 ```
 
 A chat that starts is told its session id, who else is working and what changed since the last chat on this machine
 (`since_last_sync`). Editing a file makes the chat hold it; if another chat then tries to edit it, that edit is stopped
 once with the reason, and goes through if it is made again after you agree: a warning, not a lock. Closing a chat, or
-30 minutes of silence, releases its files. Chats on other machines learn through git and the log, not in real time.
+30 minutes of silence, releases its files; a chat quiet for 10 minutes that still holds files is pointed out on the
+board first. Chats on other machines learn through git and the log, not in real time.
+
+**Taking a task.** A chat that claims a spec task by its key gets a brief, derived and never written by hand: its
+routes (the files the task names and the files that implemented it), when it is done (the requirements it covers and
+the verification command) and what to read first (the pitfalls and decisions on those files). Editing a file outside
+what the chat took is stopped once too, so it asks you whether the file belongs to the task.
+
+```text
+checkout/2 — Card payments in `src/payments.py` [done] (specs/checkout/tasks.md)
+  routes:     src/payments.py
+  done when:
+    checkout/2.1: THE payment SHALL charge the cart total once.
+    checkout/2.2: THE payment SHALL never store the card number.
+    (no verification command: add one to .bitabu-verify, or "verify: `…`" in the task's lines)
+  read first:
+    - Never round before tax: add tax to the subtotal, then round once. [pitfall]
+```
+
+**Verifying.** `bitabu verify` runs the task's verification command (`` verify: `…` `` in its lines in `tasks.md`, or
+the first line of `.bitabu-verify`, committed), then adds what only the graph knows about the files the chat changed:
+docs that mention them and were not updated, a done task whose own lines were not revised, and log errors. It reports
+and puts the result on the board next to the chat; it does not block anything.
 
 ## Commands and MCP tools
 
@@ -216,7 +240,8 @@ once with the reason, and goes through if it is made again after you agree: a wa
 | `bitabu spec show / propose / pending / apply / reject` | Read and change the wording of a requirement or task |
 | `bitabu log check / list / propose / pending / confirm` | The log (alias `bitacora`); `check` exits 1 on errors |
 | `bitabu stage open / status / close` | Stages and their documents |
-| `bitabu claim / release / claims` | The board of parallel chats |
+| `bitabu claim / release / claims` | The board of parallel chats; `claim <spec>/<n>` takes a task with its brief |
+| `bitabu verify [task]` | The task's verification command, stale docs and task lines for the changed files, the log |
 | `bitabu hooks install`, `bitabu hook <event>` | Claude Code hooks |
 | `bitabu graph --html [file]` | The project as a 3D, 2.5D or 2D view in one offline HTML file (read-only) |
 | `bitabu graph --serve [port]` | The same view live on localhost, refreshed every 5 s |
@@ -233,7 +258,8 @@ once with the reason, and goes through if it is made again after you agree: a wa
 | `stale_tasks`, `stale_docs` | What stopped being true, with its commit |
 | `spec_item`, `propose_spec_change` | Read a requirement or task; propose new wording (a person applies it) |
 | `propose_decision`, `propose_pitfall` | Record a decision or pitfall (a person confirms it) |
-| `claim`, `release`, `claims` | Take files for a task; see who holds what |
+| `claim`, `release`, `claims` | Take a spec task (with its brief) or files; see who holds what |
+| `verify` | Check the work before saying it is done |
 
 For Claude Code: `claude mcp add bitabu -- bitabu mcp`. If `bitabu` lives in a virtual environment, active or not when
 you run it, `bitabu hooks install` writes the hooks with its full path and prints this line with it too: a chat started

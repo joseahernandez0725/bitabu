@@ -21,6 +21,7 @@ from pathlib import Path
 from .writer import machine_name, normalize_path
 
 STALE_AFTER = 30 * 60          # a session silent for 30 minutes no longer holds anything
+QUIET_AFTER = 10 * 60          # a session silent for 10 minutes that holds files is pointed out on the board
 ACK_WINDOW = 10 * 60           # after a warning, the same edit goes through for 10 minutes
 EDIT_LEASE = "editing"         # the task name of a claim taken just by editing a file
 
@@ -128,8 +129,9 @@ def end(repo: Path, session: str) -> list[dict]:
 
 
 # --------------------------------------------------------------------------- claims
-def claim(repo: Path, session: str, task: str, files: list[str]) -> list[dict]:
-    """Take files for a task. Returns the conflicts with other live chats (the claim is made anyway)."""
+def claim(repo: Path, session: str, task: str, files: list[str], title: str = "") -> list[dict]:
+    """Take files for a task (a spec task key, with its title, or a few words). Returns the conflicts with other
+    live chats (the claim is made anyway)."""
     files = [normalize_path(f) for f in files if normalize_path(f)]
     with locked(repo) as data:
         now = _now()
@@ -144,9 +146,11 @@ def claim(repo: Path, session: str, task: str, files: list[str]) -> list[dict]:
             if existing:
                 if task != EDIT_LEASE:       # a named task replaces a plain "editing" lease, never the reverse
                     existing["task"] = task
+                    existing["title"] = title
                 existing["at"] = now
             else:
-                data["claims"].append({"session": session, "file": f, "task": task, "since": now, "at": now})
+                data["claims"].append({"session": session, "file": f, "task": task, "title": title,
+                                       "since": now, "at": now})
         return [dict(c, who=label(data, c["session"])) for c in conflicts]
 
 
@@ -166,6 +170,31 @@ def holders(repo: Path, file: str, session: str = "") -> list[dict]:
     now = _now()
     return [dict(c, who=label(data, c["session"])) for c in data["claims"]
             if c["file"] == file and c["session"] != session and alive(data, c["session"], now)]
+
+
+def mine(repo: Path, session: str) -> list[dict]:
+    """This chat's claims, oldest first."""
+    return [c for c in load(repo)["claims"] if c["session"] == session]
+
+
+def outside_routes(repo: Path, session: str, file: str) -> list[str]:
+    """The tasks this chat took when `file` is not among the files it holds; empty when it took none."""
+    held = mine(repo, session)
+    tasks = list(dict.fromkeys(c["task"] for c in held if c["task"] != EDIT_LEASE))
+    file = normalize_path(file)
+    if not tasks or file in {c["file"] for c in held}:
+        return []
+    # ticking or revising its own task is part of the task: the tasks.md of a spec it took is in scope
+    specs = {t.rsplit("/", 1)[0] for t in tasks if "/" in t}
+    if file.endswith("/tasks.md") and file.rsplit("/", 2)[-2] in specs:
+        return []
+    return tasks
+
+
+def record_verify(repo: Path, session: str, ok: bool) -> None:
+    with locked(repo) as data:
+        s = data["sessions"].setdefault(session, {"started": _now(), "machine": machine_name()})
+        s["verified"] = {"at": _now(), "ok": ok}
 
 
 def first_warning(repo: Path, session: str, file: str) -> bool:
@@ -196,7 +225,8 @@ def board(repo: Path) -> Board:
     for sid, s in data["sessions"].items():
         if alive(data, sid, now):
             sessions.append({"session": sid, "who": label(data, sid), "cwd": s.get("cwd", ""),
-                             "since": s.get("started", now), "seen": s.get("seen", now)})
+                             "since": s.get("started", now), "seen": s.get("seen", now),
+                             "verified": s.get("verified")})
     claims = [dict(c, who=label(data, c["session"])) for c in data["claims"] if alive(data, c["session"], now)]
     return Board(sorted(sessions, key=lambda s: s["since"]), sorted(claims, key=lambda c: (c["session"], c["file"])))
 
@@ -210,17 +240,27 @@ def format_board(b: Board, me: str = "") -> str:
     if not b.sessions:
         return "No other chat is working in this repository on this machine."
     out = [f"{len(b.sessions)} active chat{'' if len(b.sessions) == 1 else 's'} in this repository:"]
+    now = _now()
     for s in b.sessions:
-        mine = " (you)" if s["session"] == me else ""
-        out.append(f"\n- {s['who']}{mine}, started {ago(s['since'])}, last seen {ago(s['seen'])}")
+        you = " (you)" if s["session"] == me else ""
         held = [c for c in b.claims if c["session"] == s["session"]]
+        quiet = now - s["seen"]
+        note = (f" — quiet for {int(quiet // 60)} min and still holds its files"
+                if held and quiet >= QUIET_AFTER else "")
+        out.append(f"\n- {s['who']}{you}, started {ago(s['since'])}, last seen {ago(s['seen'])}{note}")
         tasks: dict[str, list[str]] = {}
+        titles: dict[str, str] = {}
         for c in held:
             tasks.setdefault(c["task"], []).append(c["file"])
+            titles[c["task"]] = titles.get(c["task"]) or c.get("title", "")
         for task, files in tasks.items():
-            out.append(f"  {task}: {', '.join(files[:6])}" + (f" (+{len(files) - 6})" if len(files) > 6 else ""))
+            name = f"{task} — {titles[task]}" if titles[task] else task
+            out.append(f"  {name}: {', '.join(files[:6])}" + (f" (+{len(files) - 6})" if len(files) > 6 else ""))
         if not held:
             out.append("  holds no files")
+        if s.get("verified"):
+            v = s["verified"]
+            out.append(f"  last verify: {'passed' if v['ok'] else 'FAILED'} {ago(v['at'])}")
     return "\n".join(out)
 
 
@@ -229,6 +269,12 @@ def warning(conflicts: list[dict]) -> str:
     task = "editing it" if c["task"] == EDIT_LEASE else f"task: {c['task']}"
     return (f"{c['file']} is held by {c['who']} since {ago(c['since'])} ({task}). "
             "Editing it here may overwrite that chat's work. One git worktree per chat avoids this.")
+
+
+def outside_message(file: str, tasks: list[str]) -> str:
+    return (f"{file} is not in the routes of {', '.join(tasks)}, the task this chat took. This edit was stopped "
+            "once so you can check: tell the person and ask whether it belongs to the task. If they agree, make the "
+            f"same edit again within {ACK_WINDOW // 60} minutes and it will go through; otherwise leave the file.")
 
 
 def stop_message(conflicts: list[dict]) -> str:

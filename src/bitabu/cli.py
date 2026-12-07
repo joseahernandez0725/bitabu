@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import coord, demo, graph_html, hooks, measure, queries, spec_edit, stages, sync, worklog, writer
+from . import brief, coord, demo, graph_html, hooks, measure, queries, spec_edit, stages, sync, worklog, writer
 from .build import build, default_graph
 from .relate_client import Relate, RelateError
 
@@ -17,16 +17,21 @@ RETURN label, count(*) AS nodes ORDER BY label
 """
 
 
-def coord_command(repo: Path, args) -> int:
+def coord_command(repo: Path, graph: Path, args) -> int:
     if args.cmd == "claims":
         print(coord.format_board(coord.board(repo)))
         return 0
     session = args.session or f"cli-{writer.machine_name()}"
     if args.cmd == "claim":
-        conflicts = coord.claim(repo, session, args.task, args.files)
-        print(f"{session} holds {', '.join(args.files)} for: {args.task}")
-        for c in conflicts:
-            print(f"  warning: {coord.warning([c])}")
+        try:
+            print(brief.take(repo, graph, session, args.task, args.files))
+        except writer.LogError as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 1
+    elif args.cmd == "verify":
+        text, ok = brief.verify_session(repo, graph, session, args.task)
+        print(text)
+        return 0 if ok else 1
     elif args.files:
         n = coord.release(repo, session, args.files)
         print(f"released {n} claim{'' if n == 1 else 's'} of {session}")
@@ -209,10 +214,15 @@ def main(argv: list[str] | None = None) -> int:
                            ("reject", "turn the proposal down; the spec is not touched")):
         p = spsub.add_parser(name, help=helptext)
         p.add_argument("ids", nargs="+", help="full ids or their unique ending")
-    cl = sub.add_parser("claim", help="take files for a task (a warning for other chats, not a lock)")
-    cl.add_argument("task")
-    cl.add_argument("files", nargs="+")
+    cl = sub.add_parser("claim", help="take a spec task (its routes and brief) or files for a named task "
+                                      "(a warning for other chats, not a lock)")
+    cl.add_argument("task", help="a spec task key such as checkout/2, or a few words")
+    cl.add_argument("files", nargs="*", help="files to hold (needed with a name; added to a task's routes)")
     cl.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""))
+    vf = sub.add_parser("verify", help="check the task(s) this session took: their command, stale docs and "
+                                       "task lines, the log; exits 1 on a failure")
+    vf.add_argument("task", nargs="?", default="", help="a spec task key (default: the tasks this session took)")
+    vf.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""))
     rl = sub.add_parser("release", help="let go of files; with none, all of this session's, and it leaves the board")
     rl.add_argument("files", nargs="*")
     rl.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""))
@@ -317,8 +327,8 @@ def main(argv: list[str] | None = None) -> int:
             if not args.peek:
                 sync.mark(repo)
             return 0
-        if args.cmd in ("claim", "release", "claims"):
-            return coord_command(repo, args)
+        if args.cmd in ("claim", "release", "claims", "verify"):
+            return coord_command(repo, graph, args)
         if args.cmd == "mcp":
             from .mcp_server import serve
             serve(repo, graph)

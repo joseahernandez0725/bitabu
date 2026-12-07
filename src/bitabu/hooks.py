@@ -6,8 +6,9 @@ A hook never breaks the chat: any failure ends quietly with exit code 0.
 
 - session-start: register the chat; tell the agent its session id, who else is working, and
                  what changed since the last chat on this machine (since_last_sync).
-- pre-edit:      if another live chat holds the file, stop that edit once and tell the agent why
-                 (it asks the person); the same edit made again within 10 minutes goes through.
+- pre-edit:      if another live chat holds the file, or the file is outside the task this chat took, stop
+                 that edit once and tell the agent why (it asks the person); the same edit made again within
+                 10 minutes goes through.
 - post-edit:     the chat now holds the file it edited ("editing").
 - session-end:   release the chat's claims.
 """
@@ -58,8 +59,9 @@ def handle(event: str, payload: dict) -> dict | None:
         coord.start(root, session, payload.get("cwd", ""))
         others = [s for s in coord.board(root).sessions if s["session"] != session]
         lines = [f"BitaBu: this chat is session {session}. Before editing a file, call the MCP tool "
-                 "context_for on it. To take a task, call claim with this session id; call claims to see "
-                 "who holds what."]
+                 "context_for on it. To take a task, call claim with this session id and the spec task key "
+                 "(e.g. checkout/2) to get its brief; call claims to see who holds what, and verify before "
+                 "saying the task is done."]
         if others:
             lines.append(coord.format_board(coord.board(root), me=session))
         try:
@@ -77,7 +79,14 @@ def handle(event: str, payload: dict) -> dict | None:
             return None
         held = coord.holders(root, rel, session)
         if not held:
-            return None
+            tasks = coord.outside_routes(root, session, rel)
+            if not tasks:
+                return None
+            if coord.first_warning(root, session, rel):
+                return {"systemMessage": f"BitaBu: {rel} is outside the task this chat took ({', '.join(tasks)}).",
+                        "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                               "permissionDecisionReason": "BitaBu: " + coord.outside_message(rel, tasks)}}
+            return {"systemMessage": f"BitaBu: {rel} is outside the task this chat took; edited after the warning."}
         if coord.first_warning(root, session, rel):
             # Stop once and tell the agent why. "ask" is not enough: in auto or bypass permission
             # modes it is resolved without anyone seeing it (found in a real two-chat test).
