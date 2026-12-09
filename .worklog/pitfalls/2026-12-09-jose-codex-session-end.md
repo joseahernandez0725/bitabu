@@ -1,7 +1,7 @@
 ---
 type: pitfall
 id: 2026-12-09-jose-codex-session-end
-status: proposed
+status: confirmed
 stage: STAGE_09
 affects:
   - src/bitabu/hooks.py

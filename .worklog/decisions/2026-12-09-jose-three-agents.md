@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-09-jose-three-agents
-status: proposed
+status: confirmed
 stage: STAGE_09
 affects:
   - src/bitabu/hooks.py
