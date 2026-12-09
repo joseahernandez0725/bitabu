@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-06-jose-verify-reports
-status: proposed
+status: confirmed
 stage: STAGE_08
 affects:
   - src/bitabu/brief.py
