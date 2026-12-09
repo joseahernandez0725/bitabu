@@ -237,11 +237,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="serve the view on http://127.0.0.1:PORT (default 8770), refreshed every 5 s")
     sy = sub.add_parser("sync", help="what changed since the last chat on this machine (since_last_sync)")
     sy.add_argument("--peek", action="store_true", help="do not move the 'since' mark")
-    hk = sub.add_parser("hook", help="run by the agent's environment (Claude Code hook protocol)")
-    hk.add_argument("event", choices=("session-start", "pre-edit", "post-edit", "session-end"))
+    hk = sub.add_parser("hook", help="run by the agent's environment (Claude Code, Gemini CLI or Codex hook protocol)")
+    hk.add_argument("event", choices=hooks.HOOK_EVENTS)
+    hk.add_argument("--agent", choices=hooks.AGENTS, default="claude-code")
     hi = sub.add_parser("hooks", help="install the hooks for an agent")
     hi.add_argument("action", choices=("install", "show"))
-    hi.add_argument("--agent", choices=("claude-code",), default="claude-code")
+    hi.add_argument("--agent", choices=hooks.AGENTS, default="claude-code",
+                    help="claude-code (.claude/settings.local.json), gemini (.gemini/settings.json) or "
+                         "codex (.codex/hooks.json)")
     hi.add_argument("--command", help="how the hook calls BitaBu (default: bitabu, or this program's full path when "
                                       "`bitabu` on PATH is not this program; with --shared: bitabu)")
     hi.add_argument("--shared", action="store_true",
@@ -284,16 +287,19 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "spec":
             return spec_command(repo, args)
         if args.cmd == "hook":
-            return hooks.main(args.event)
+            return hooks.main(args.event, args.agent)
         if args.cmd == "hooks":
             # a committed settings.json is shared by every machine: no path of this one in it
             command = args.command or ("bitabu" if args.shared else hooks.self_command())
             if args.action == "show":
-                print(json.dumps({"hooks": hooks.claude_code_hooks(command)}, indent=2))
+                print(json.dumps({"hooks": hooks.agent_hooks(command, args.agent)}, indent=2))
             else:
-                path = hooks.install_claude_code(repo, command, local=not args.shared)
+                path = hooks.install(repo, command, args.agent, local=not args.shared)
+                once = "once per machine" if args.agent == "codex" else "once per repository"
+                note = hooks.trust_note(args.agent)
                 print(f"hooks installed in {path}\n  they take effect in chats started from now on\n"
-                      f"  the MCP tools, once per repository: claude mcp add bitabu -- {command} mcp")
+                      + (f"  {note}\n" if note else "")
+                      + f"  the MCP tools, {once}: {hooks.mcp_line(command, args.agent)}")
             return 0
         if args.cmd == "measure":
             if not graph.exists():

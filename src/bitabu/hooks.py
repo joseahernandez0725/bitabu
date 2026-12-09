@@ -1,8 +1,11 @@
 """`bitabu hook <event>`: what the agent's environment runs at fixed moments.
 
 Hooks do not depend on the agent remembering anything, so the critical parts live
-here. Implemented for Claude Code's hook protocol (JSON on stdin, JSON on stdout).
-A hook never breaks the chat: any failure ends quietly with exit code 0.
+here. Implemented for the hook protocols of Claude Code, Gemini CLI and Codex: JSON on stdin,
+JSON on stdout. The three send the same fields (session_id, cwd, tool_input); they differ in
+the edit tools, in where Codex names the file (inside the apply_patch text) and in how Gemini
+stops a tool (decision/reason instead of permissionDecision). A hook never breaks the chat:
+any failure ends quietly with exit code 0.
 
 - session-start: register the chat; tell the agent its session id, who else is working, and
                  what changed since the last chat on this machine (since_last_sync).
@@ -16,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -23,7 +27,11 @@ from pathlib import Path
 
 from . import coord, sync
 
+AGENTS = ("claude-code", "gemini", "codex")
 EDIT_TOOLS = "Edit|Write|MultiEdit|NotebookEdit"
+GEMINI_EDIT_TOOLS = "write_file|replace"
+CODEX_EDIT_TOOLS = "apply_patch|Edit|Write"     # Codex reports every one of them as apply_patch
+PATCH_FILE = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$", re.M)
 
 
 def repo_root(cwd: str) -> Path | None:
@@ -44,9 +52,19 @@ def rel_path(root: Path, file_path: str) -> str | None:
         return None
 
 
-def target_file(payload: dict) -> str:
+def target_files(payload: dict) -> list[str]:
+    """The files an edit tool is about to write. Claude Code and Gemini CLI name one in tool_input.file_path; Codex's
+    apply_patch names them inside the patch text, one patch possibly touching several files."""
     tool_input = payload.get("tool_input") or {}
-    return tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+    if not isinstance(tool_input, dict):
+        return []
+    one = tool_input.get("file_path") or tool_input.get("notebook_path") or tool_input.get("path")
+    if one:
+        return [one]
+    patch = tool_input.get("command") or tool_input.get("patch") or tool_input.get("input") or ""
+    if isinstance(patch, list):
+        patch = "\n".join(str(p) for p in patch)
+    return list(dict.fromkeys(PATCH_FILE.findall(patch))) if isinstance(patch, str) else []
 
 
 def handle(event: str, payload: dict) -> dict | None:
@@ -72,33 +90,17 @@ def handle(event: str, payload: dict) -> dict | None:
             lines.append(f"(BitaBu could not summarise recent changes: {exc})")
         return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}}
 
+    rels = [r for r in (rel_path(root, f) for f in target_files(payload)) if r and not r.startswith("..")]
+
     if event == "pre-edit":
         coord.seen(root, session)
-        rel = rel_path(root, target_file(payload))
-        if not rel or rel.startswith(".."):
-            return None
-        held = coord.holders(root, rel, session)
-        if not held:
-            tasks = coord.outside_routes(root, session, rel)
-            if not tasks:
-                return None
-            if coord.first_warning(root, session, rel):
-                return {"systemMessage": f"BitaBu: {rel} is outside the task this chat took ({', '.join(tasks)}).",
-                        "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                               "permissionDecisionReason": "BitaBu: " + coord.outside_message(rel, tasks)}}
-            return {"systemMessage": f"BitaBu: {rel} is outside the task this chat took; edited after the warning."}
-        if coord.first_warning(root, session, rel):
-            # Stop once and tell the agent why. "ask" is not enough: in auto or bypass permission
-            # modes it is resolved without anyone seeing it (found in a real two-chat test).
-            return {"systemMessage": "BitaBu: " + coord.warning(held),
-                    "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                           "permissionDecisionReason": "BitaBu: " + coord.stop_message(held)}}
-        return {"systemMessage": f"BitaBu: {rel} is also held by another chat; edited after the warning."}
+        replies = [r for r in (pre_edit(root, session, rel) for rel in rels) if r]
+        # a patch over several files is stopped by the first file that stops it
+        return next((r for r in replies if "hookSpecificOutput" in r), replies[0] if replies else None)
 
     if event == "post-edit":
-        rel = rel_path(root, target_file(payload))
-        if rel and not rel.startswith(".."):
-            coord.claim(root, session, coord.EDIT_LEASE, [rel])
+        if rels:
+            coord.claim(root, session, coord.EDIT_LEASE, rels)
         return None
 
     if event == "session-end":
@@ -107,12 +109,47 @@ def handle(event: str, payload: dict) -> dict | None:
     return None
 
 
-def main(event: str) -> int:
+def pre_edit(root: Path, session: str, rel: str) -> dict | None:
+    held = coord.holders(root, rel, session)
+    if not held:
+        tasks = coord.outside_routes(root, session, rel)
+        if not tasks:
+            return None
+        if coord.first_warning(root, session, rel):
+            return {"systemMessage": f"BitaBu: {rel} is outside the task this chat took ({', '.join(tasks)}).",
+                    "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                           "permissionDecisionReason": "BitaBu: " + coord.outside_message(rel, tasks)}}
+        return {"systemMessage": f"BitaBu: {rel} is outside the task this chat took; edited after the warning."}
+    if coord.first_warning(root, session, rel):
+        # Stop once and tell the agent why. "ask" is not enough: in auto or bypass permission
+        # modes it is resolved without anyone seeing it (found in a real two-chat test).
+        return {"systemMessage": "BitaBu: " + coord.warning(held),
+                "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                       "permissionDecisionReason": "BitaBu: " + coord.stop_message(held)}}
+    return {"systemMessage": f"BitaBu: {rel} is also held by another chat; edited after the warning."}
+
+
+def for_agent(reply: dict | None, agent: str) -> dict | None:
+    """Claude Code's reply in the agent's own words. Codex reads Claude Code's shape; Gemini CLI stops a tool with
+    decision/reason (the reason goes to the agent) and names its own events."""
+    if not reply or agent != "gemini":
+        return reply
+    out = {k: v for k, v in reply.items() if k != "hookSpecificOutput"}
+    spec = reply.get("hookSpecificOutput") or {}
+    if spec.get("permissionDecision") == "deny":
+        out.update(decision="deny", reason=spec.get("permissionDecisionReason", ""))
+    elif "additionalContext" in spec:
+        out["hookSpecificOutput"] = {"hookEventName": spec.get("hookEventName", ""),
+                                     "additionalContext": spec["additionalContext"]}
+    return out
+
+
+def main(event: str, agent: str = "claude-code") -> int:
     try:
         # the agent sends UTF-8; on Windows sys.stdin would decode a pipe in the ANSI code page, and a path with
         # "é" would then name no repository, so the hook did nothing (found with a fresh install under C:\Users\José …)
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8-sig", errors="replace") or "{}")
-        reply = handle(event, payload)
+        reply = for_agent(handle(event, payload), agent)
         if reply:
             sys.stdout.write(json.dumps(reply))
     except Exception as exc:  # never break the chat
@@ -148,28 +185,74 @@ def in_active_venv(program: Path) -> bool:
     return program.parent.resolve() == scripts.resolve()
 
 
-def claude_code_hooks(command: str) -> dict:
+OWN_COMMAND = re.compile(r" hook (?:%s)(?: --agent [\w-]+)?$" % "|".join(HOOK_EVENTS))
+
+
+def agent_hooks(command: str, agent: str = "claude-code") -> dict:
+    """BitaBu's four hooks in the agent's settings shape. Event names, edit tools and timeout units differ: Claude
+    Code and Codex count seconds, Gemini CLI milliseconds. Codex gives a SessionEnd hook 1 s unless told otherwise
+    and clamps it to 3 s (BitaBu's takes well under a tenth of a second)."""
+    names = {"claude-code": ("SessionStart", "PreToolUse", "PostToolUse", "SessionEnd", EDIT_TOOLS, 10),
+             "gemini": ("SessionStart", "BeforeTool", "AfterTool", "SessionEnd", GEMINI_EDIT_TOOLS, 10000),
+             "codex": ("SessionStart", "PreToolUse", "PostToolUse", "SessionEnd", CODEX_EDIT_TOOLS, 10)}
+    start, pre, post, end, tools, timeout = names[agent]
+    suffix = "" if agent == "claude-code" else f" --agent {agent}"
+
     def entry(event: str, matcher: str | None = None) -> dict:
-        e = {"hooks": [{"type": "command", "command": f"{command} hook {event}", "timeout": 10}]}
+        limit = 3 if agent == "codex" and event == "session-end" else timeout
+        h = {"type": "command", "command": f"{command} hook {event}{suffix}", "timeout": limit}
+        if agent == "gemini":
+            h = {"name": f"bitabu-{event}", **h}
+        e = {"hooks": [h]}
         if matcher:
             e["matcher"] = matcher
         return e
-    return {"SessionStart": [entry("session-start")],
-            "PreToolUse": [entry("pre-edit", EDIT_TOOLS)],
-            "PostToolUse": [entry("post-edit", EDIT_TOOLS)],
-            "SessionEnd": [entry("session-end")]}
+    return {start: [entry("session-start")], pre: [entry("pre-edit", tools)],
+            post: [entry("post-edit", tools)], end: [entry("session-end")]}
 
 
-def install_claude_code(repo: Path, command: str = "bitabu", local: bool = True) -> Path:
-    """Merge BitaBu's hooks into .claude/settings(.local).json, keeping everything else."""
-    path = repo / ".claude" / ("settings.local.json" if local else "settings.json")
+def claude_code_hooks(command: str) -> dict:
+    return agent_hooks(command, "claude-code")
+
+
+def settings_path(repo: Path, agent: str, local: bool = True) -> Path:
+    if agent == "gemini":
+        return repo / ".gemini" / "settings.json"
+    if agent == "codex":
+        return repo / ".codex" / "hooks.json"
+    return repo / ".claude" / ("settings.local.json" if local else "settings.json")
+
+
+def install(repo: Path, command: str = "bitabu", agent: str = "claude-code", local: bool = True) -> Path:
+    """Merge BitaBu's hooks into the agent's project settings, keeping everything else."""
+    path = settings_path(repo, agent, local)
     settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     hooks = settings.setdefault("hooks", {})
-    for event, entries in claude_code_hooks(command).items():
+    for event, entries in agent_hooks(command, agent).items():
         kept = [e for e in hooks.get(event, [])     # BitaBu's own entries are replaced, whatever path they used
-                if not any(h.get("command", "").rstrip().endswith(tuple(f" hook {ev}" for ev in HOOK_EVENTS))
-                           for h in e.get("hooks", []))]
+                if not any(OWN_COMMAND.search(h.get("command", "").rstrip()) for h in e.get("hooks", []))]
         hooks[event] = kept + entries
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     return path
+
+
+def install_claude_code(repo: Path, command: str = "bitabu", local: bool = True) -> Path:
+    return install(repo, command, "claude-code", local)
+
+
+def mcp_line(command: str, agent: str = "claude-code") -> str:
+    """How to give this agent BitaBu's MCP tools, once per repository (Codex: once per machine)."""
+    if agent == "gemini":
+        return f"gemini mcp add bitabu {command} mcp"
+    if agent == "codex":
+        return f"codex mcp add bitabu -- {command} mcp"
+    return f"claude mcp add bitabu -- {command} mcp"
+
+
+def trust_note(agent: str) -> str:
+    if agent == "gemini":
+        return "Gemini CLI runs project hooks in a trusted folder, and asks you before a new or changed hook runs"
+    if agent == "codex":
+        return "Codex runs project hooks only in a trusted project, after you review them with /hooks"
+    return ""

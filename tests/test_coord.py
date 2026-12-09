@@ -178,6 +178,71 @@ class CoordTests(unittest.TestCase):
         self.assertIn("cli-test on", run("claims"))
         self.assertIn("started just now", run("claims"))                      # back as a new session
 
+    def test_codex_patch_names_its_files(self):
+        patch = ("*** Begin Patch\n*** Update File: src/job.py\n@@\n-A = 1\n+A = 2\n"
+                 "*** Add File: src/new.py\n+N = 1\n*** Update File: src/other.py\n*** Move to: src/moved.py\n"
+                 "*** End Patch\n")
+        self.assertEqual(hooks.target_files({"tool_input": {"command": patch}}),
+                         ["src/job.py", "src/new.py", "src/other.py", "src/moved.py"])
+        self.assertEqual(hooks.target_files({"tool_input": {"command": ["apply_patch", patch]}})[0], "src/job.py")
+        self.assertEqual(hooks.target_files({"tool_input": {"file_path": "src/job.py"}}), ["src/job.py"])  # Gemini too
+        self.assertEqual(hooks.target_files({"tool_input": {"command": "ls"}}), [])
+
+    def test_codex_chat_and_claude_chat(self):
+        def patch(*files: str) -> dict:
+            body = "".join(f"*** Update File: {f}\n@@\n-x\n+y\n" for f in files)
+            return {"session_id": B, "cwd": str(self.repo), "tool_name": "apply_patch",
+                    "tool_input": {"command": f"*** Begin Patch\n{body}*** End Patch\n"}}
+        self.hook("post-edit", A, self.repo, "src/job.py")                   # a Claude Code chat holds it
+        stop = hooks.handle("pre-edit", patch("src/other.py", "src/job.py"))  # one patch, two files
+        self.assertEqual(stop["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("src/job.py is held by chat aaaa1111", stop["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertIn("edited after the warning", hooks.handle("pre-edit", patch("src/other.py", "src/job.py"))
+                      ["systemMessage"])
+        hooks.handle("post-edit", patch("src/other.py", "src/job.py"))
+        held = {(c["session"], c["file"]) for c in coord.board(self.repo).claims}
+        self.assertEqual(held, {(A, "src/job.py"), (B, "src/job.py"), (B, "src/other.py")})
+
+    def test_gemini_reply_shape(self):
+        self.hook("post-edit", A, self.repo, "src/job.py")
+        start = hooks.for_agent(self.hook("session-start", B, self.repo), "gemini")
+        self.assertIn(f"this chat is session {B}", start["hookSpecificOutput"]["additionalContext"])
+        payload = {"session_id": B, "cwd": str(self.repo), "tool_name": "replace",
+                   "tool_input": {"file_path": str(self.repo / "src/job.py"), "old_string": "1", "new_string": "2"}}
+        stop = hooks.for_agent(hooks.handle("pre-edit", payload), "gemini")
+        self.assertEqual(stop["decision"], "deny")                           # Gemini's own words
+        self.assertIn("make the same edit again", stop["reason"])
+        self.assertIn("held by chat aaaa1111", stop["systemMessage"])
+        self.assertNotIn("hookSpecificOutput", stop)
+        again = hooks.for_agent(hooks.handle("pre-edit", payload), "gemini")
+        self.assertEqual(set(again), {"systemMessage"})
+        self.assertIsNone(hooks.for_agent(None, "gemini"))
+        claude = hooks.for_agent({"hookSpecificOutput": {"permissionDecision": "deny"}}, "codex")
+        self.assertEqual(claude, {"hookSpecificOutput": {"permissionDecision": "deny"}})   # Codex reads Claude's shape
+
+    def test_install_for_each_agent(self):
+        gemini = self.repo / ".gemini" / "settings.json"
+        gemini.parent.mkdir()
+        gemini.write_text(json.dumps({"mcpServers": {"x": {"command": "x"}}}), encoding="utf-8")
+        for _ in range(2):
+            self.assertEqual(hooks.install(self.repo, '"/v/bin/bitabu"', "gemini"), gemini)
+        data = json.loads(gemini.read_text(encoding="utf-8"))
+        self.assertEqual(data["mcpServers"], {"x": {"command": "x"}})
+        self.assertEqual(set(data["hooks"]), {"SessionStart", "BeforeTool", "AfterTool", "SessionEnd"})
+        before = data["hooks"]["BeforeTool"]
+        self.assertEqual(len(before), 1)
+        self.assertEqual(before[0]["matcher"], "write_file|replace")
+        self.assertEqual(before[0]["hooks"][0], {"name": "bitabu-pre-edit", "type": "command", "timeout": 10000,
+                                                 "command": '"/v/bin/bitabu" hook pre-edit --agent gemini'})
+        codex = hooks.install(self.repo, "bitabu", "codex")
+        self.assertEqual(codex, self.repo / ".codex" / "hooks.json")
+        data = json.loads(codex.read_text(encoding="utf-8"))["hooks"]
+        self.assertEqual(set(data), {"SessionStart", "PreToolUse", "PostToolUse", "SessionEnd"})
+        self.assertEqual(data["SessionEnd"][0]["hooks"][0]["timeout"], 3)    # Codex: 1 s by default, at most 3 s
+        self.assertEqual(data["PreToolUse"][0]["hooks"][0]["command"], "bitabu hook pre-edit --agent codex")
+        self.assertEqual(hooks.mcp_line("bitabu", "codex"), "codex mcp add bitabu -- bitabu mcp")
+        self.assertEqual(hooks.mcp_line("bitabu", "gemini"), "gemini mcp add bitabu bitabu mcp")
+
     def test_hook_reads_utf8_in_a_path_with_accents(self):
         # the agent sends UTF-8; a Windows pipe would otherwise be decoded in the ANSI code page
         repo = Path(self.tmp.name) / "José Ñandú"

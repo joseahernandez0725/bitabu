@@ -242,7 +242,7 @@ and puts the result on the board next to the chat; it does not block anything.
 | `bitabu stage open / status / close` | Stages and their documents |
 | `bitabu claim / release / claims` | The board of parallel chats; `claim <spec>/<n>` takes a task with its brief |
 | `bitabu verify [task]` | The task's verification command, stale docs and task lines for the changed files, the log |
-| `bitabu hooks install`, `bitabu hook <event>` | Claude Code hooks |
+| `bitabu hooks install [--agent claude-code\|gemini\|codex]`, `bitabu hook <event>` | The hooks for Claude Code, Gemini CLI or Codex |
 | `bitabu graph --html [file]` | The project as a 3D, 2.5D or 2D view in one offline HTML file (read-only) |
 | `bitabu graph --serve [port]` | The same view live on localhost, refreshed every 5 s |
 | `bitabu measure` | Per-file upper bound of tokens: today's reading against `context_for` |
@@ -264,7 +264,24 @@ and puts the result on the board next to the chat; it does not block anything.
 For Claude Code: `claude mcp add bitabu -- bitabu mcp`. If `bitabu` lives in a virtual environment, active or not when
 you run it, `bitabu hooks install` writes the hooks with its full path and prints this line with it too: a chat started
 later does not have your shell's virtual environment.
-Other agents take the same command in their MCP settings; it is tested with Claude Code.
+
+Gemini CLI and Codex get the same hooks, in their own settings and words, so chats of different agents share one board:
+
+```sh
+bitabu hooks install --agent gemini   # .gemini/settings.json; then: gemini mcp add bitabu bitabu mcp
+bitabu hooks install --agent codex    # .codex/hooks.json; then, once per machine: codex mcp add bitabu -- bitabu mcp
+```
+
+Both run project hooks only once you trust the folder and the hooks. Codex names the files it edits inside its patch;
+BitaBu reads them from there, so one patch over several files is checked file by file. Run without a person
+(`codex exec`), Codex cancels every MCP call that needs an approval, and a chat that BitaBu told to call `context_for`
+first then stops before editing; approve BitaBu's tools in Codex's settings for unattended runs. Codex keeps its chats
+in a background server, so a chat leaves the board about a minute after you quit it, whether with `/quit` or by
+closing the window. Other agents take the MCP command in their own settings.
+
+Tried on Linux with Claude Code, Gemini CLI 0.73.0 and Codex 0.175.0 in the demo: each agent's start message showed the
+chat of another agent and its task, and an edit by Gemini or Codex of a file the Claude Code chat held was stopped with
+the reason, then went through in Codex once the person agreed.
 
 ## Install
 
