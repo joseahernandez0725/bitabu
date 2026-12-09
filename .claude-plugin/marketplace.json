@@ -1,0 +1,14 @@
+{
+  "name": "bitabu",
+  "description": "BitaBu: plan, record, coordinate. Organized work for AI agents, on a Relate graph.",
+  "owner": {
+    "name": "Jose Alejandro Hernandez"
+  },
+  "plugins": [
+    {
+      "name": "bitabu",
+      "source": "./",
+      "description": "A living spec, a stage log and a board of parallel chats: hooks, MCP tools and the bitabu command for Claude Code."
+    }
+  ]
+}

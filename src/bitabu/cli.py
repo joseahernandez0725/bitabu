@@ -265,6 +265,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     plain_output_if_needed(args.cmd)
     repo = args.repo.resolve()
+    if hooks.from_plugin() and args.repo == Path(".") and os.environ.get("CLAUDE_PROJECT_DIR"):
+        # the plugin's MCP server may start outside the project; Claude Code names the project for it
+        repo = Path(os.environ["CLAUDE_PROJECT_DIR"]).resolve()
+    repo = hooks.repo_root(str(repo)) or repo if hooks.from_plugin() else repo
     graph = (args.graph or default_graph(repo)).resolve()
     try:
         if args.cmd == "demo":

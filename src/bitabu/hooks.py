@@ -40,6 +40,43 @@ def repo_root(cwd: str) -> Path | None:
     return Path(out.stdout.strip()) if out.returncode == 0 and out.stdout.strip() else None
 
 
+def from_plugin() -> bool:
+    """Run by the Claude Code plugin, whose hooks fire in every project of the machine (not one repository's
+    settings, as `bitabu hooks install` writes)."""
+    return os.environ.get("BITABU_PLUGIN") == "1"
+
+
+def uses_bitabu(root: Path) -> bool:
+    """A repository uses BitaBu when it has a log (committed, so every clone has it) or a graph (built here)."""
+    return (root / ".worklog").is_dir() or (root / ".bitabu").is_dir()
+
+
+def own_hooks_installed(root: Path) -> bool:
+    """The repository's Claude Code settings already run BitaBu's hooks (`bitabu hooks install`): the plugin then
+    stays quiet, or every hook would run twice."""
+    for name in ("settings.local.json", "settings.json"):
+        try:
+            hooks = json.loads((root / ".claude" / name).read_text(encoding="utf-8")).get("hooks") or {}
+        except (OSError, ValueError):
+            continue
+        for entries in hooks.values():
+            for e in entries if isinstance(entries, list) else []:
+                if any(OWN_COMMAND.search(str(h.get("command", "")).rstrip()) for h in e.get("hooks", [])):
+                    return True
+    return False
+
+
+def relate_missing() -> str:
+    try:
+        from .relate_client import find_relate
+        find_relate()
+        return ""
+    except Exception:
+        return ("BitaBu needs the relate CLI for its graph and did not find it. Install it from https://relatedb.ai/ "
+                "(on Linux and macOS: curl -sSfL https://relatedb.ai/install.sh | bash, then relate extension "
+                "install git-to-graph); the board of chats works without it.")
+
+
 def rel_path(root: Path, file_path: str) -> str | None:
     if not file_path:
         return None
@@ -72,6 +109,8 @@ def handle(event: str, payload: dict) -> dict | None:
     root = repo_root(payload.get("cwd") or os.getcwd())
     if not session or root is None:
         return None
+    if from_plugin() and (not uses_bitabu(root) or own_hooks_installed(root)):
+        return None                 # the plugin stays out of repositories that do not use BitaBu
 
     if event == "session-start":
         coord.start(root, session, payload.get("cwd", ""))
@@ -80,6 +119,10 @@ def handle(event: str, payload: dict) -> dict | None:
                  "context_for on it. To take a task, call claim with this session id and the spec task key "
                  "(e.g. checkout/2) to get its brief; call claims to see who holds what, and verify before "
                  "saying the task is done."]
+        if from_plugin():
+            lines.append("Without the MCP tools, the `bitabu` command does the same in the shell: bitabu claim "
+                         f"<task> --session {session}, bitabu claims, bitabu verify --session {session}, "
+                         "bitabu context <file>.")
         if others:
             lines.append(coord.format_board(coord.board(root), me=session))
         try:
@@ -88,7 +131,12 @@ def handle(event: str, payload: dict) -> dict | None:
             sync.mark(root)
         except Exception as exc:  # the summary is a help, never a blocker
             lines.append(f"(BitaBu could not summarise recent changes: {exc})")
-        return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}}
+        reply = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}}
+        missing = relate_missing()
+        if missing:
+            reply["hookSpecificOutput"]["additionalContext"] += "\n" + missing
+            reply["systemMessage"] = missing
+        return reply
 
     rels = [r for r in (rel_path(root, f) for f in target_files(payload)) if r and not r.startswith("..")]
 
@@ -184,6 +232,9 @@ def in_active_venv(program: Path) -> bool:
     scripts = Path(sys.prefix) / ("Scripts" if os.name == "nt" else "bin")
     return program.parent.resolve() == scripts.resolve()
 
+
+# The Claude Code plugin runs this checkout through bin/bitabu (hooks/hooks.json is this, written out)
+PLUGIN_COMMAND = 'sh "${CLAUDE_PLUGIN_ROOT}/bin/bitabu"'
 
 OWN_COMMAND = re.compile(r" hook (?:%s)(?: --agent [\w-]+)?$" % "|".join(HOOK_EVENTS))
 

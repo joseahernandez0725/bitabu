@@ -298,6 +298,22 @@ relate telemetry off
 pip install -e .          # from this repository: the `bitabu` command and its alias `bi`
 ```
 
+**For Claude Code, as a plugin.** No `pip install`, no hooks install, no `claude mcp add`: the plugin brings the hooks,
+the MCP tools, the `bitabu` command for Claude's shell and the skills `/bitabu:take`, `/bitabu:board`,
+`/bitabu:verify` and `/bitabu:stale`, and runs this repository with the first Python 3.10+ it finds (BitaBu uses
+only Python's standard library). Relate is still installed as above.
+
+```sh
+claude plugin marketplace add joseahernandez0725/bitabu
+claude plugin install bitabu@bitabu               # every project; add --scope project to share it in one repository
+```
+
+Installed for every project, it acts only in repositories that use BitaBu (a `.worklog/` or a `.bitabu/`; `bitabu
+build` makes one), and stays quiet where `bitabu hooks install` already put its hooks, so nothing runs twice. Tried on
+Linux in a real Claude Code chat: start message, MCP tools, skills and the shell command, with nothing installed by
+hand. Its MCP server starts with `sh`, which Windows has only inside Git Bash: there, if the tools do not load, the
+`bitabu` command in Claude's shell does the same.
+
 ## Platforms
 
 - **Linux and macOS:** `bitabu build` uses Relate's official `git-to-graph` extension. Linux is tested in CI on every

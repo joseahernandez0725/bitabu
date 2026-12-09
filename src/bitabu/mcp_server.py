@@ -10,7 +10,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, brief, coord, queries, spec_edit, sync, writer
+from . import __version__, brief, coord, hooks, queries, spec_edit, sync, writer
 from .relate_client import Relate, RelateError
 
 PROTOCOL = "2025-06-18"
@@ -146,6 +146,9 @@ class Server:
         self.session = os.environ.get("BITABU_SESSION") or f"mcp-{os.getpid()}"  # fallback only
 
     def call(self, name: str, args: dict) -> str:
+        if hooks.from_plugin() and not hooks.uses_bitabu(self.repo):
+            return (f"{self.repo} does not use BitaBu (it has no .worklog/ and no .bitabu/). To start, run "
+                    "`bitabu build` in it; the person decides whether this repository should use BitaBu.")
         if name == "since_last_sync":
             text = sync.summary(self.repo, self.graph)
             sync.mark(self.repo)
