@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-09-desktop-4uf2dqm-demo-two-people
-status: proposed
+status: confirmed
 stage: STAGE_19
 affects:
   - src/bitabu/demo.py
