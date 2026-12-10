@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-09-jose-readme-submission
-status: proposed
+status: confirmed
 stage: STAGE_14
 affects:
   - README.md
