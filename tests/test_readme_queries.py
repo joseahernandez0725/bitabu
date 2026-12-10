@@ -49,6 +49,14 @@ class ReadmeQueryTests(unittest.TestCase):
                 got = [normalized(row) for row in self.db.read(statement)]
                 self.assertEqual(sorted(got, key=json.dumps), sorted(expected, key=json.dumps))
 
+    def test_try_it_prints_what_the_readme_shows(self):
+        """Try it: `bitabu stale` in the demo prints the README's block, byte for byte, on every OS (the commit ids
+        are fixed; line endings are normalised so a Windows checkout compares the same)."""
+        from bitabu import queries
+        text = README.read_text(encoding="utf-8").replace("\r\n", "\n")
+        shown = re.search(r"What `bitabu stale` answers there.*?```text\n(.*?)\n```", text, re.S).group(1)
+        self.assertEqual(queries.format_stale_tasks(queries.stale_tasks(self.db)), shown)
+
     def test_without_revisited_task_4_is_a_false_alarm(self):
         """The README's claim about query 1: dropping the REVISITED condition adds checkout/4."""
         first = self.pairs[0][0]

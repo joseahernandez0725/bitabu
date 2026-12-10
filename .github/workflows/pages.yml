@@ -1,0 +1,85 @@
+name: Pages
+
+# The view, published on every push to main: the demo (an invented bakery) and BitaBu's own repository with its real
+# log. Generated here and never committed, like the graph. Needs Pages set to "GitHub Actions" in the repository.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  DO_NOT_TRACK: "1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0       # BitaBu reads the whole git history
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Relate and its official git extension
+        run: |
+          curl -sSfL https://relatedb.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          relate telemetry off
+          relate extension install git-to-graph
+
+      - name: Install BitaBu
+        run: python -m pip install -e .
+
+      - name: The two views
+        run: |
+          mkdir -p _site
+          site="$PWD/_site"
+          (cd "$RUNNER_TEMP" && bitabu demo > /dev/null && cd bitabu-demo && bitabu graph --html "$site/demo.html")
+          bitabu build > /dev/null
+          bitabu graph --html "$site/bitabu.html"
+          if grep -q '<script[^>]*src=' "$site"/*.html; then echo 'the view must not load scripts from the network'; exit 1; fi
+          cat > "$site/index.html" <<'EOF'
+          <!doctype html>
+          <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>BitaBu views</title>
+          <style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#222;background:#fff}
+          a{color:#0b5cad}li{margin:.6rem 0}</style></head>
+          <body><h1>BitaBu</h1>
+          <p>The project's logbook, checked against the code, for chats, people and agents working in parallel.
+          Two read-only views, built from the repository on every push to main:</p>
+          <ul>
+          <li><a href="demo.html">The demo</a>: an invented bakery from <code>bitabu demo</code>, with its stale task in red.</li>
+          <li><a href="bitabu.html">BitaBu itself</a>: this repository, its stages and its log, written on two machines.</li>
+          </ul>
+          <p>Click a task, a stage or a team to open it; 3D, 2.5D and 2D change the view.
+          <a href="https://github.com/joseahernandez0725/bitabu">The repository</a> · try it in 2 minutes from its README.</p>
+          </body></html>
+          EOF
+          ls -la "$site"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

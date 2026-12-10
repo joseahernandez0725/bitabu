@@ -14,12 +14,15 @@ env:
 
 jobs:
   linux:
-    name: Linux · Python ${{ matrix.python }} · official git-to-graph
-    runs-on: ubuntu-latest
+    name: ${{ matrix.name }} · Python ${{ matrix.python }} · official git-to-graph
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.10", "3.12"]
+        include:
+          - {name: Linux, os: ubuntu-latest, python: "3.10"}
+          - {name: Linux, os: ubuntu-latest, python: "3.12"}
+          - {name: macOS, os: macos-latest, python: "3.12"}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,6 +81,12 @@ jobs:
           bitabu query "MATCH (p:Person)-[:AUTHORED]->(c:Commit) RETURN p.email IS NOT NULL AS has_email, count(c) AS commits LIMIT 3"
           bitabu query "MATCH (a:File)-[r:CO_CHANGED]->(b:File) RETURN a.path AS a, b.path AS b, r.count AS count LIMIT 3"
 
+      - name: Both importers give the same graph (nodes by label, relationships by type)
+        run: |
+          cd "$RUNNER_TEMP" && rm -rf compare && mkdir compare && cd compare
+          bitabu demo > /dev/null
+          python "$GITHUB_WORKSPACE/scripts/compare_importers.py" bitabu-demo
+
       - name: bitabu demo (official extension, tasks, the stale task)
         run: |
           cd "$RUNNER_TEMP"
@@ -106,3 +115,54 @@ jobs:
           bitabu context src/bitabu/queries.py
           bitabu log check
           bitabu stage status
+
+  windows:
+    name: Windows · Python 3.12 · BitaBu's importer
+    runs-on: windows-latest
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Relate (PowerShell installer; the extension channel serves macOS and Linux only)
+        shell: pwsh
+        run: |
+          irm https://relatedb.ai/install.ps1 | iex
+          $dir = "$env:LOCALAPPDATA\Programs\relate"
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & "$dir\relate.exe" --version
+          & "$dir\relate.exe" telemetry off
+
+      - name: Install BitaBu
+        run: python -m pip install -e .
+
+      - name: Tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build BitaBu's own graph (BitaBu's importer on Windows)
+        shell: pwsh
+        run: |
+          $result = bitabu build | ConvertFrom-Json
+          "importer: $($result.importer)"
+          if ($result.importer -notlike "built-in*") { throw "expected BitaBu's importer, got: $($result.importer)" }
+          bitabu stats
+
+      - name: bitabu demo (the stale task, the view)
+        shell: pwsh
+        run: |
+          Set-Location $env:RUNNER_TEMP
+          bitabu demo
+          Set-Location bitabu-demo
+          bitabu stale | Tee-Object -FilePath stale.txt
+          if (-not (Select-String -Path stale.txt -SimpleMatch "checkout/2")) { throw "checkout/2 must be stale" }
+          if (Select-String -Path stale.txt -SimpleMatch "checkout/4") { throw "task 4 was revisited and must not be stale" }
+          bitabu context src/payments.py
+          bitabu log check
+          bitabu graph --html
+          if ((Get-Item .bitabu\graph.html).Length -lt 1000000) { throw "the view is too small" }
