@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-09-desktop-4uf2dqm-stages-as-relations
-status: proposed
+status: confirmed
 stage: STAGE_18
 affects:
   - src/bitabu/stagegraph.py
