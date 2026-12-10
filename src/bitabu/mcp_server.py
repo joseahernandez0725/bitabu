@@ -20,8 +20,11 @@ TOOLS = [
         "name": "since_last_sync",
         "description": ("What changed since the last chat on this machine: commits, new decisions, pitfalls and "
                         "spec changes, what waits for the person's approval, the open stage, and whether the graph "
-                        "is behind. Call it when you start, instead of re-reading long project files."),
-        "inputSchema": {"type": "object", "properties": {}},
+                        "is behind. BitaBu's start message already brings this summary; call it with your session "
+                        "id to see it again, with whatever arrived since (for example after a git pull). Without "
+                        "hooks, call it when you start, instead of re-reading long project files."),
+        "inputSchema": {"type": "object", "properties": {
+            "session": {"type": "string", "description": "This chat's session id (given at session start)."}}},
     },
     {
         "name": "context_for",
@@ -150,7 +153,9 @@ class Server:
             return (f"{self.repo} does not use BitaBu (it has no .worklog/ and no .bitabu/). To start, run "
                     "`bitabu build` in it; the person decides whether this repository should use BitaBu.")
         if name == "since_last_sync":
-            text = sync.summary(self.repo, self.graph)
+            # with the chat's id, from where its start summarised: the start already moved the machine's mark
+            since = sync.chat_since(self.repo, args["session"]) if args.get("session") else None
+            text = sync.summary(self.repo, self.graph, since=since)
             sync.mark(self.repo)
             return text
         if name in ("claim", "release", "claims", "verify"):

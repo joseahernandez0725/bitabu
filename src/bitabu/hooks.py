@@ -127,8 +127,9 @@ def handle(event: str, payload: dict) -> dict | None:
             lines.append(coord.format_board(coord.board(root), me=session))
         try:
             from .build import default_graph
+            lines.append(f"The summary below is since_last_sync; call it with session {session} to refresh it.")
             lines.append(sync.summary(root, default_graph(root)))
-            sync.mark(root)
+            sync.mark(root, session)
         except Exception as exc:  # the summary is a help, never a blocker
             lines.append(f"(BitaBu could not summarise recent changes: {exc})")
         reply = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}}

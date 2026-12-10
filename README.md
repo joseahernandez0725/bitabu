@@ -202,7 +202,8 @@ bitabu release            # from a terminal: done, its files are released and it
 ```
 
 A chat that starts is told its session id, who else is working and what changed since the last chat on this machine
-(`since_last_sync`). Editing a file makes the chat hold it; if another chat then tries to edit it, that edit is stopped
+(`since_last_sync`). Asked again with the chat's session id, `since_last_sync` repeats that summary, with
+whatever arrived since. Editing a file makes the chat hold it; if another chat then tries to edit it, that edit is stopped
 once with the reason, and goes through if it is made again after you agree: a warning, not a lock. Closing a chat, or
 30 minutes of silence, releases its files; a chat quiet for 10 minutes that still holds files is pointed out on the
 board first. Chats on other machines learn through git and the log, not in real time.
@@ -264,7 +265,7 @@ and puts the result on the board next to the chat; it does not block anything.
 
 | MCP tool | For the agent |
 |---|---|
-| `since_last_sync` | What changed since the last chat on this machine |
+| `since_last_sync` | What changed since the last chat on this machine; with a session id, that chat's start summary plus what arrived since |
 | `context_for` | Before editing a file |
 | `stale_tasks`, `stale_docs` | What stopped being true, with its commit |
 | `spec_item`, `propose_spec_change` | Read a requirement or task; propose new wording (a person applies it) |

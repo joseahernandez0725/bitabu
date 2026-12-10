@@ -36,9 +36,11 @@ def store_path(repo: Path) -> Path:
 
 
 @contextmanager
-def locked(repo: Path, timeout: float = 5.0):
-    """Read-modify-write under a lock file: several chats' hooks may run at once."""
-    path = store_path(repo)
+def locked(repo: Path, timeout: float = 5.0, path: Path | None = None):
+    """Read-modify-write under a lock file: several chats' hooks may run at once. The board by default; `path`
+    names another JSON file beside it (since_last_sync's marks), read as a plain dict."""
+    board = path is None
+    path = store_path(repo) if board else path
     path.parent.mkdir(parents=True, exist_ok=True)
     lock = path.with_suffix(".lock")
     deadline = time.monotonic() + timeout
@@ -58,7 +60,13 @@ def locked(repo: Path, timeout: float = 5.0):
                 raise TimeoutError(f"{lock} is held by another process")
             time.sleep(0.02)
     try:
-        data = load(repo)
+        if board:
+            data = load(repo)
+        else:
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (FileNotFoundError, json.JSONDecodeError):
+                data = {}
         yield data
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")

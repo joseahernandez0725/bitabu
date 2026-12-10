@@ -6,7 +6,9 @@ and whether the graph is behind. Fast on purpose (git and the log only, no graph
 query), because it runs in the session-start hook.
 
 The last commit seen is kept per machine in `<git-common-dir>/bitabu/last_sync.json`
-(never committed): each machine has its own "since".
+(never committed): each machine has its own "since". Each chat's start also keeps the mark it summarised
+from, so the MCP tool, asked again with that chat's session id, repeats the start summary with whatever
+arrived since, instead of "no new commits" because the start already moved the mark.
 """
 from __future__ import annotations
 
@@ -34,17 +36,31 @@ def last_seen(repo: Path) -> str:
         return ""
 
 
-def mark(repo: Path) -> str:
+CHAT_DAYS = 1          # a chat's "since" is kept for a day
+
+
+def mark(repo: Path, session: str = "") -> str:
+    """Move this machine's mark to HEAD. With a session id (a chat's start), first keep the mark it summarised
+    from as that chat's "since"."""
     head = _git(repo, "rev-parse", "HEAD").strip()
-    path = marker_path(repo)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        data = {}
-    data[writer.machine_name()] = {"sha": head, "at": time.time()}
-    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    now = time.time()
+    with coord.locked(repo, path=marker_path(repo)) as data:   # two chats may start at once
+        mine = data.setdefault(writer.machine_name(), {})
+        chats = {k: v for k, v in (mine.get("chats") or {}).items() if now - v.get("at", 0) < CHAT_DAYS * 86400}
+        if session:
+            chats[session] = {"since": mine.get("sha", ""), "at": now}
+        mine.update({"sha": head, "at": now, "chats": chats})
     return head
+
+
+def chat_since(repo: Path, session: str) -> str | None:
+    """The mark a chat's start summarised from ("" when it was the first chat here); None for an unknown chat."""
+    try:
+        mine = json.loads(marker_path(repo).read_text(encoding="utf-8")).get(writer.machine_name(), {})
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+    chat = (mine.get("chats") or {}).get(session)
+    return chat.get("since", "") if chat else None
 
 
 def graph_behind(repo: Path, graph: Path) -> str:
@@ -56,9 +72,10 @@ def graph_behind(repo: Path, graph: Path) -> str:
     return "the graph is older than the last commit: run `bitabu build`" if head_time > built else ""
 
 
-def summary(repo: Path, graph: Path | None = None, max_commits: int = 6) -> str:
+def summary(repo: Path, graph: Path | None = None, max_commits: int = 6, since: str | None = None) -> str:
+    """What changed since this machine's mark, or since `since` (a chat's start mark; "" is the first time here)."""
     repo = repo.resolve()
-    since = last_seen(repo)
+    since = last_seen(repo) if since is None else since
     if since and not _git(repo, "cat-file", "-t", since).strip():
         since = ""  # history was rewritten; fall back to recent work
     rng = f"{since}..HEAD" if since else "-10"   # first time here: the last 10 commits
