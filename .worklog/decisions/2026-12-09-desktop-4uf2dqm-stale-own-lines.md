@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-09-desktop-4uf2dqm-stale-own-lines
-status: proposed
+status: confirmed
 stage: STAGE_20
 affects:
   - src/bitabu/ownlines.py
