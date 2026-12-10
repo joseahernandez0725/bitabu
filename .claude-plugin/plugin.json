@@ -1,7 +1,7 @@
 {
   "name": "bitabu",
   "displayName": "BitaBu",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "The project's logbook, checked against the code: a living spec and a stage log on a Relate graph, and a board of the parallel chats beside it. Acts only in repositories that use BitaBu (.worklog/ or .bitabu/).",
   "author": {
     "name": "Jose Alejandro Hernandez"
