@@ -5,6 +5,8 @@
 
 **The project's logbook, checked against the code, for chats, people and agents working in parallel.**
 
+![How BitaBu works, in half a minute on the demo: a ticked task whose code changed later; bitabu demo builds the graph; bitabu stale names the task and the commit; before an edit, context_for gives the file's pitfall and who knows it; the view shows two people, their stages and the stale task in red](docs/img/how-it-works.gif)
+
 For developers who build with AI agents: one person with several chats at once, or a team on several computers. When
 several chats work on one repository, the spec falls behind the code, a decision stays in the chat that took it, and
 two chats edit the same file. BitaBu keeps what the project knows (its spec and docs, its decisions and pitfalls, its
