@@ -198,6 +198,8 @@ def format_stale_tasks(rows: list[dict], limit: int = 20) -> str:
     counts = [sum(1 for r in rows if task_group(r) == g) for g in range(len(GROUPS))]
     if sum(1 for c in counts if c) > 1:
         out.append("By how serious: " + "; ".join(f"{c} {label}" for c, label in zip(counts, GROUP_LABELS) if c) + ".")
+        # measured on 2026-12-09: an agent once stopped at the first groups, as if the rest were not stale
+        out.append("Every task listed is stale; the groups only say which to check first.")
     out.append("\nCommits that left the most tasks unreviewed:")
     for c in by_cause(rows)[:5]:
         out.append(f"- {_commit(c)}: {_n(len(c['tasks']), 'task')}")

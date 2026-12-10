@@ -113,6 +113,7 @@ class OwnLinesTests(unittest.TestCase):
         self.assertIn("only spacing or the order of lines changed", text)
         self.assertIn("By how serious: 1 own lines changed; 2 ticked in a shared commit; 1 only other parts changed; "
                       "1 only spacing or order changed.", text)
+        self.assertIn("Every task listed is stale", text)
         self.assertLess(text.index("s/1"), text.index("s/4"))
         self.assertLess(text.index("s/4"), text.index("s/2"))
         self.assertLess(text.index("s/2"), text.index("s/3"))

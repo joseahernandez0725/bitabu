@@ -1,0 +1,25 @@
+{
+  "repository": "https://github.com/facka/tomation",
+  "commit": "563c2fe",
+  "license": "MIT",
+  "questions": {
+    "before-edit": {
+      "title": "before editing a file",
+      "text": "I am going to modify `packages/compiler/src/validator.js`. Before touching it, tell me which spec tasks and requirements apply to that file, and whether anything in the spec stopped being true since (with the commit that caused it, if you find it). Do not modify any file or make commits. End your answer with one line that starts with `TASKS:` and lists, separated by commas, the tasks that apply to the file as `<spec>/<task number>`.",
+      "expected": ["api-call-action/2.2", "assert-that/2.2", "component-object-model/4.1", "test-context/7.2",
+                   "test-data-generators/3.1", "tomation/2.1"],
+      "optional": ["component-object-model/4", "test-data-generators/3.2"],
+      "how": "Every task in .kiro/specs/*/tasks.md that names packages/compiler/src/validator.js (grep). component-object-model/4 names the file in the parent task and its subtask 4.1 does the validation work: 4.1 is required and the parent 4 is accepted (the first version of this list had it the other way round, against this note; it was fixed after the first three runs, where every chat, with BitaBu or without, named 4.1). test-data-generators/3.2 is about flattener.js in the same compiler step and is accepted, not required."
+    },
+    "stale-tasks": {
+      "title": "which done tasks went stale",
+      "spec": "api-call-action",
+      "text": "Which tasks of the spec `api-call-action` that are marked done have code that changed after they were ticked, without anyone revisiting the task? Give the list with, for each task, the file and the commit that caused the change. Do not modify any file or make commits. End your answer with one line that starts with `TASKS:` and lists, separated by commas, those tasks' numbers.",
+      "expected": ["api-call-action/1.1", "api-call-action/2.1", "api-call-action/2.2", "api-call-action/2.4",
+                   "api-call-action/5.1", "api-call-action/5.4", "api-call-action/5.5", "api-call-action/7.1",
+                   "api-call-action/7.2", "api-call-action/9.1"],
+      "optional": ["api-call-action/9.2"],
+      "how": "By hand with git log, task by task: the done tasks of .kiro/specs/api-call-action/tasks.md (1.1, 2.1, 2.2, 2.4, 4.1, 5.1, 5.3, 5.4, 5.5, 7.1, 7.2, 8.1, 9.1, 9.2), the files each one names, and the commits on those files after the commit that ticked it; tasks.md was not edited after 7a6f116. Stale: 1.1 (5060ef0), 2.1, 2.2 and 2.4 (a57eaf8), 5.1, 5.4 and 5.5 (f832f33), 7.1 and 7.2 (c579327), 9.1 (c6a8011, docs.html). Not stale: 4.1, 5.3 and 8.1, whose files did not change after the tick. 9.2 names the folder examples/playground-tests, where release 2944b73 only bumped compilerVersion in a generated JSON: accepted, not required. None of these later commits changed what the ApiCall tasks describe: they add AssertThat next to it, so every one is a task to re-read, not a known bug."
+    }
+  }
+}

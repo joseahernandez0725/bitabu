@@ -17,9 +17,9 @@ every person and every agent what is still true.
   that did it, and an agent proposes the new wording for you to approve.
 - **Less searching, fewer tokens.** Before an agent edits a file, one call (`context_for`) gives it that file's tasks,
   requirements, decisions and pitfalls, and another (`stale_tasks`) gives it the stale tasks, instead of searching
-  with git call after call. Measured in real Claude Code chats on 2026-12-01: 3 turns instead of 19 and 35% less
-  context to find the stale tasks; 8 turns instead of 12 and 6% less context before editing a file
-  ([Results](#results)).
+  with git call after call. Measured on a public repository, 5 runs per question in real Claude Code chats: half the
+  turns, half the input tokens and a third of the time to find the stale tasks; a third fewer input tokens before
+  editing a file ([Results](#results)).
 - **In parallel, each on its own task.** Chats on one machine share a board: each takes a task with its brief (its
   files, when it is done, what to read first) and checks it with `verify` before calling it done; editing a file
   another chat holds stops once and asks you first. People on their own computers share the log through git, not in
@@ -198,20 +198,29 @@ store admits one writer, so it is a small file in the git common directory.
 
 ## Results
 
-Measured on 2026-12-01 with real agents: the same question asked in two fresh Claude Code chats on two identical copies
-of a sample repository, one with BitaBu and one without, and read from the app's usage meter (whole context of the
-chat). Sample repo: ContentBu at commit `a1ed652`, the author's earlier project, which is private; the mechanics are
-reproducible with `bitabu demo`, the token numbers are not.
+Measured on 2026-12-09 with real agents, and repeatable: each question asked 5 times in fresh Claude Code chats
+(`claude-opus-5-5`) on two identical copies of a public repository, [facka/tomation](https://github.com/facka/tomation)
+at `563c2fe` (MIT, 42 specs), one with BitaBu and one without. Turns and tokens come from Claude Code's own JSON output,
+and each answer is scored against a list of the right tasks made by hand. Median (lowest–highest):
 
-| Question | Without BitaBu | With BitaBu |
-|---|---:|---:|
-| "What applies to this file before I change it?" | 97,009 tokens, 12 turns | 91,107 (−6%), 8 turns |
-| "Which done tasks have code that changed after?" | 127,643 tokens, 19 turns | 82,586 (−35%), 3 turns |
+| Question | | Without BitaBu | With BitaBu |
+|---|---|---:|---:|
+| "Which done tasks have code that changed after?" | Turns | 10 (9–14) | **5 (5–7)** |
+| | Input tokens, whole chat | 357,595 | **177,802 (−50%)** |
+| | Seconds | 77 | **22** |
+| | Tasks found (of 10) | 10 in 3 of 5 runs | 10 in 4 of 5 runs |
+| "What applies to this file before I change it?" | Turns | 12 (9–14) | 11 (9–15) |
+| | Input tokens, whole chat | 466,540 | **296,352 (−36%)** |
+| | Seconds | 63 | **45** |
+| | Tasks found (of 6) | all, every run | all, every run |
 
-On the first question both answers were equally good; BitaBu got there directly. On the second, BitaBu answered in 3
-turns instead of 19 and found every task the other chat found but one. Most of a chat's context is fixed (system
-prompt, tools) and an agent still reads the code to verify, so the saving depends on the question. Details, setup and
-how to reproduce: [`docs/measurements/`](docs/measurements/).
+When BitaBu answers the question itself, the chat takes half the turns and a third of the time; when the agent still
+reads the code to check, it saves a third of the input tokens but not turns. The context at the end of a chat is about
+the same in both (system prompt and tools are fixed); the saving is in what is read along the way. To repeat it:
+`python scripts/measure_agents.py setup`, `run` and `report` ([`scripts/measure_agents.py`](scripts/measure_agents.py)).
+Setup, every run's data, the hand-made lists and the caveats:
+[`docs/measurements/2026-12-09-tomation.md`](docs/measurements/2026-12-09-tomation.md). The first measurement, one run
+per question on a private repository, is kept as history in [`docs/measurements/`](docs/measurements/).
 
 ## How it works
 
@@ -468,7 +477,7 @@ and MCP server.
 - **A warning nobody saw.** The first version of the edit hook answered "ask"; in Claude Code's auto permission mode
   that is resolved silently. It now stops the edit once and tells the agent why.
 - **An estimate that flattered us.** Before measuring, an estimate (characters ÷ 4) said "42× fewer tokens"; real chats
-  gave −6% and −35%. The README reports only the measured numbers.
+  on 2026-12-01 gave −6% and −35% of the final context. The README reports only the measured numbers.
 - **A brief that was too narrow.** In the first two-chat test of task briefs, one chat did not tick its own task: it took
   `tasks.md` for a file outside its routes. The `tasks.md` of a task's own spec is now part of the task, and the brief
   says so.
