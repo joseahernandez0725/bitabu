@@ -71,14 +71,17 @@ What `bitabu stale` answers there (the commit ids are the same on every machine)
 Commits that left the most tasks unreviewed:
 - 4575df5 2026-11-06 "payments: optional tip added to the charge": 1 task
 
-Tasks:
+Tasks whose own lines changed (1):
 
 - checkout/2 — Card payments in `src/payments.py`
   done in 7859db0 (2026-11-04); covers checkout/2.1, checkout/2.2
-  src/payments.py: changed in 4575df5 2026-11-06 "payments: optional tip added to the charge"
+  src/payments.py: changed in 4575df5 2026-11-06 "payments: optional tip added to the charge"; 2 of the task's 6 lines changed
 ```
 
-Task 4 changed too, but the same commit revised the task's own lines in the spec, so it is not reported.
+Task 4 changed too, but the same commit revised the task's own lines in the spec, so it is not reported. Tasks are
+listed by how serious the later change is: `bitabu build` asks `git blame` which lines of the file the task's work
+wrote, and whether later commits changed those lines or only other parts of the file (spacing and lines moved around
+do not count).
 
 ## See it
 

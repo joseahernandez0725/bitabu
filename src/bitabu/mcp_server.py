@@ -39,7 +39,9 @@ TOOLS = [
     {
         "name": "stale_tasks",
         "description": ("Done tasks whose implementing code changed after the task was ticked, by a commit that did "
-                        "not revisit the spec. Each one comes with the commit that caused it."),
+                        "not revisit the spec. Each one comes with the commit that caused it. Most serious first: tasks "
+                        "whose own lines changed, then those ticked in a commit shared with other tasks, then those "
+                        "where only other parts of their files changed."),
         "inputSchema": {"type": "object", "properties": {
             "limit": {"type": "integer", "default": 20},
             "loose": {"type": "boolean", "default": False,

@@ -17,9 +17,10 @@ WHERE t.done AND r.via_mention AND (r.via_commit OR NOT $strict)
   AND later.authored_at > done.authored_at
   AND NOT EXISTS { MATCH (rev:Commit)-[:REVISITED]->(t) WHERE rev.authored_at >= later.authored_at }
   AND NOT EXISTS { MATCH (t)<-[:SUBTASK_OF]-(:Task) }
-WITH t, done, f, later ORDER BY later.authored_at
-WITH t, done, f, collect({sha: later.sha, date: toString(later.authored_at), subject: later.subject}) AS changes
-WITH t, done, collect({file: f.path, changes: changes}) AS files
+WITH t, done, f, r, later ORDER BY later.authored_at
+WITH t, done, f, r, collect({sha: later.sha, date: toString(later.authored_at), subject: later.subject}) AS changes
+WITH t, done, collect({file: f.path, changes: changes, shared: r.shared, own_lines: r.own_lines,
+                       own_changed: r.own_changed, other_changed: r.other_changed}) AS files
 OPTIONAL MATCH (t)-[:COVERS]->(req:Requirement)
 RETURN t.key AS task, t.title AS title,
        {sha: done.sha, date: toString(done.authored_at), subject: done.subject} AS done_in,
@@ -194,24 +195,68 @@ def format_stale_tasks(rows: list[dict], limit: int = 20) -> str:
     if not rows:
         return "No done task has code that changed after it was ticked."
     out = [f"{_n(len(rows), 'done task')} whose code changed after {'it was' if len(rows) == 1 else 'they were'} ticked. {NOTE}"]
+    counts = [sum(1 for r in rows if task_group(r) == g) for g in range(len(GROUPS))]
+    if sum(1 for c in counts if c) > 1:
+        out.append("By how serious: " + "; ".join(f"{c} {label}" for c, label in zip(counts, GROUP_LABELS) if c) + ".")
     out.append("\nCommits that left the most tasks unreviewed:")
     for c in by_cause(rows)[:5]:
         out.append(f"- {_commit(c)}: {_n(len(c['tasks']), 'task')}")
-    out.append("\nTasks:")
-    for r in rows[:limit]:
-        reqs = sorted(r["requirements"], key=_natural)
-        out.append(f"\n- {r['task']} — {_short(r['title'], 80)}")
-        out.append(f"  done in {r['done_in']['sha'][:7]} ({r['done_in']['date'][:10]})"
-                   + (f"; covers {', '.join(reqs)}" if reqs else ""))
-        for f in r["files"][:FILES_SHOWN]:
-            c = f["changes"][-1]
-            more = f" (+{len(f['changes']) - 1} earlier)" if len(f["changes"]) > 1 else ""
-            out.append(f"  {rel(f['file'])}: changed in {_commit(c)}{more}")
-        if len(r["files"]) > FILES_SHOWN:
-            out.append(f"  … {len(r['files']) - FILES_SHOWN} more files")
+    shown = 0
+    for group, heading in enumerate(GROUPS):
+        tasks = [r for r in rows if task_group(r) == group]
+        if not tasks or shown >= limit:
+            continue
+        out.append(f"\n{heading} ({len(tasks)}):")
+        for r in tasks[:limit - shown]:
+            shown += 1
+            reqs = sorted(r["requirements"], key=_natural)
+            out.append(f"\n- {r['task']} — {_short(r['title'], 80)}")
+            out.append(f"  done in {r['done_in']['sha'][:7]} ({r['done_in']['date'][:10]})"
+                       + (f"; covers {', '.join(reqs)}" if reqs else ""))
+            for f in sorted(r["files"], key=file_group)[:FILES_SHOWN]:
+                c = f["changes"][-1]
+                more = f" (+{len(f['changes']) - 1} earlier)" if len(f["changes"]) > 1 else ""
+                out.append(f"  {rel(f['file'])}: changed in {_commit(c)}{more}{_lines_note(f)}")
+            if len(r["files"]) > FILES_SHOWN:
+                out.append(f"  … {len(r['files']) - FILES_SHOWN} more files")
     if len(rows) > limit:
         out.append(f"\n… and {len(rows) - limit} more.")
     return "\n".join(out)
+
+
+# Stale tasks by how serious the later change is, most serious first (ownlines.py judges the lines in `bitabu build`).
+GROUPS = (
+    "Tasks whose own lines changed",
+    "Tasks ticked in a commit shared with other tasks, whose lines changed (which lines were each task's is not known)",
+    "Tasks where only other parts of their files changed",
+    "Tasks where only spacing or the order of lines changed",
+)
+
+
+GROUP_LABELS = ("own lines changed", "ticked in a shared commit", "only other parts changed",
+                "only spacing or order changed")
+
+
+def file_group(f: dict) -> int:
+    if f.get("own_changed") is None:
+        return 0                    # not judged (the file was not there when the task was ticked): never downgraded
+    if f["own_changed"]:
+        return 1 if (f.get("shared") or 1) > 1 else 0
+    return 2 if f.get("other_changed") else 3
+
+
+def task_group(row: dict) -> int:
+    return min(file_group(f) for f in row["files"])
+
+
+def _lines_note(f: dict) -> str:
+    if f.get("own_changed") is None:
+        return ""
+    if f["own_changed"]:
+        return f"; {f['own_changed']} of the task's {_n(f['own_lines'], 'line')} changed"
+    if f.get("other_changed"):
+        return f"; the task's {_n(f['own_lines'], 'line')} did not change, {_n(f['other_changed'], 'other line')} did"
+    return "; only spacing or the order of lines changed"
 
 
 def format_stale_docs(rows: list[dict], limit: int = 15) -> str:

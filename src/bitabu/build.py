@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import gitimport, specs, stagegraph, worklog
+from . import gitimport, ownlines, specs, stagegraph, worklog
 from .relate_client import Relate, find_relate
 
 
@@ -75,5 +75,6 @@ def build(repo: Path, graph: Path | None = None, importer: str = "auto") -> dict
                              "errors": len(wl.errors),
                              "renames": worklog.index_renames(db, repo)}
         result["stages"] = stagegraph.index_stages(db, repo, wl)
+        result["own_lines"] = ownlines.index_own_lines(db, repo)
         result["seconds"] = {"git": round(t1 - t0, 2), "index": round(time.perf_counter() - t1, 2)}
     return result
