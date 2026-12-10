@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-09-jose-claude-plugin
-status: proposed
+status: confirmed
 stage: STAGE_10
 affects:
   - bin/bitabu

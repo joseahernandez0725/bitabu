@@ -1,7 +1,7 @@
 ---
 type: pitfall
 id: 2026-12-09-jose-plugin-mcp-json
-status: proposed
+status: confirmed
 stage: STAGE_10
 affects:
   - .claude-plugin/plugin.json
