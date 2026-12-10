@@ -1,7 +1,7 @@
 ---
 type: pitfall
 id: 2026-12-09-jose-windows-plugin-mcp
-status: proposed
+status: confirmed
 stage: STAGE_15
 affects:
   - .claude-plugin/plugin.json

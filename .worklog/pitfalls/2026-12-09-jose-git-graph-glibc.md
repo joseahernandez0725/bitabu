@@ -1,7 +1,7 @@
 ---
 type: pitfall
 id: 2026-12-09-jose-git-graph-glibc
-status: proposed
+status: confirmed
 stage: STAGE_15
 affects:
   - src/bitabu/build.py
