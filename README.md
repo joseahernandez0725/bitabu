@@ -365,10 +365,13 @@ hand. Its MCP server starts with `sh`, which Windows has only inside Git Bash: t
 
 ## Platforms
 
-- **Linux and macOS:** `bitabu build` uses Relate's official `git-to-graph` extension. Linux is tested in CI on every
-  push (Python 3.10 and 3.12), including `bitabu demo`; macOS uses the same path but is not in CI.
+- **Linux and macOS:** `bitabu build` uses Relate's official `git-to-graph` extension. CI runs on every push on Linux
+  (Python 3.10 and 3.12) and macOS (Python 3.12), including `bitabu demo`.
 - **Windows:** Relate's extension channel serves macOS and Linux only, so BitaBu includes an importer that writes the
-  same schema; it is the path used during development. Same repository, same graph, on every platform.
+  same schema; it is the path used during development. CI runs the tests and the demo on Windows on every push.
+- **Same repository, same graph:** on every push, CI builds the demo with both importers and compares the nodes by
+  label and the relationships by type, and a test checks that `bitabu stale` in the demo prints exactly what "Try it"
+  shows, on all three systems.
 
 ## Built with
 
