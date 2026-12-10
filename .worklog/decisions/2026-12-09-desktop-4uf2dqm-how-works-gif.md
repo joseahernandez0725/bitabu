@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-09-desktop-4uf2dqm-how-works-gif
-status: proposed
+status: confirmed
 stage: STAGE_22
 affects:
   - scripts/how_it_works_gif.py
