@@ -207,6 +207,9 @@ once with the reason, and goes through if it is made again after you agree: a wa
 30 minutes of silence, releases its files; a chat quiet for 10 minutes that still holds files is pointed out on the
 board first. Chats on other machines learn through git and the log, not in real time.
 
+The first time a chat edits a file with pitfalls or decisions in force, that edit stops once and the reason lists them;
+it goes through when the agent makes it again.
+
 **Taking a task.** A chat that claims a spec task by its key gets a brief, derived and never written by hand: its
 routes (the files the task names and the files that implemented it), when it is done (the requirements it covers and
 the verification command) and what to read first (the pitfalls and decisions on those files). Editing a file outside

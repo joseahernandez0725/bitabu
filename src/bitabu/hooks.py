@@ -157,24 +157,49 @@ def handle(event: str, payload: dict) -> dict | None:
     return None
 
 
+def in_force(root: Path, rel: str) -> list:
+    """Pitfalls and decisions in force on a file, read from the log (a hook never opens the graph), following the
+    renames git saw since the entry was written."""
+    from . import worklog
+    wl = worklog.load(root)
+    return [e for e in sorted(wl.entries.values(), key=lambda e: (e.type != "pitfall", e.id))
+            if e.type in ("pitfall", "decision") and wl.current(e.id)
+            and rel in {wl.resolve(a) for a in e.affects}]
+
+
 def pre_edit(root: Path, session: str, rel: str) -> dict | None:
+    """Stop an edit once, with every reason at once: another chat holds the file, it is outside the task this chat
+    took, or pitfalls and decisions are in force on it that this chat was not shown yet."""
+    reasons, notes = [], []
     held = coord.holders(root, rel, session)
-    if not held:
-        tasks = coord.outside_routes(root, session, rel)
-        if not tasks:
-            return None
+    tasks = [] if held else coord.outside_routes(root, session, rel)
+    if held or tasks:
         if coord.first_warning(root, session, rel):
-            return {"systemMessage": f"BitaBu: {rel} is outside the task this chat took ({', '.join(tasks)}).",
-                    "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                           "permissionDecisionReason": "BitaBu: " + coord.outside_message(rel, tasks)}}
-        return {"systemMessage": f"BitaBu: {rel} is outside the task this chat took; edited after the warning."}
-    if coord.first_warning(root, session, rel):
-        # Stop once and tell the agent why. "ask" is not enough: in auto or bypass permission
-        # modes it is resolved without anyone seeing it (found in a real two-chat test).
-        return {"systemMessage": "BitaBu: " + coord.warning(held),
-                "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                       "permissionDecisionReason": "BitaBu: " + coord.stop_message(held)}}
-    return {"systemMessage": f"BitaBu: {rel} is also held by another chat; edited after the warning."}
+            # Stop once and tell the agent why. "ask" is not enough: in auto or bypass permission
+            # modes it is resolved without anyone seeing it (found in a real two-chat test).
+            if held:
+                reasons.append(coord.stop_message(held))
+                notes.append(coord.warning(held))
+            else:
+                reasons.append(coord.outside_message(rel, tasks))
+                notes.append(f"{rel} is outside the task this chat took ({', '.join(tasks)}).")
+        elif held:
+            notes.append(f"{rel} is also held by another chat; edited after the warning.")
+        else:
+            notes.append(f"{rel} is outside the task this chat took; edited after the warning.")
+    if not coord.shown(root, session, rel):
+        entries = in_force(root, rel)
+        if entries:
+            coord.mark_shown(root, session, rel)
+            reasons.append(coord.in_force_message(rel, entries))
+            kinds = sorted({e.type for e in entries})
+            notes.append(f"{rel} has {len(entries)} {' and '.join(kinds)} "
+                         f"{'entry' if len(entries) == 1 else 'entries'} in force; the agent was shown them.")
+    if not reasons:
+        return {"systemMessage": "BitaBu: " + " ".join(notes)} if notes else None
+    return {"systemMessage": "BitaBu: " + " ".join(notes),
+            "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": "BitaBu: " + "\n\n".join(reasons)}}
 
 
 def for_agent(reply: dict | None, agent: str) -> dict | None:

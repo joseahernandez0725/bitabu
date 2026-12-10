@@ -191,6 +191,20 @@ def outside_routes(repo: Path, session: str, file: str) -> list[str]:
     return tasks
 
 
+def shown(repo: Path, session: str, file: str) -> bool:
+    """This chat was already shown what is in force on `file` (a pitfall does not change within a chat)."""
+    s = load(repo)["sessions"].get(session) or {}
+    return normalize_path(file) in s.get("shown", [])
+
+
+def mark_shown(repo: Path, session: str, file: str) -> None:
+    with locked(repo) as data:
+        s = data["sessions"].setdefault(session, {"started": _now(), "machine": machine_name()})
+        files = s.setdefault("shown", [])
+        if normalize_path(file) not in files:
+            files.append(normalize_path(file))
+
+
 def record_verify(repo: Path, session: str, ok: bool) -> None:
     with locked(repo) as data:
         s = data["sessions"].setdefault(session, {"started": _now(), "machine": machine_name()})
@@ -269,6 +283,17 @@ def warning(conflicts: list[dict]) -> str:
     task = "editing it" if c["task"] == EDIT_LEASE else f"task: {c['task']}"
     return (f"{c['file']} is held by {c['who']} since {ago(c['since'])} ({task}). "
             "Editing it here may overwrite that chat's work. One git worktree per chat avoids this.")
+
+
+def in_force_message(file: str, entries: list) -> str:
+    """The pitfalls and decisions in force on a file, as the reason an edit was stopped once."""
+    lines = [f"before editing {file}, read what is in force on it:"]
+    for e in entries:
+        state = "" if e.status == "confirmed" else ", proposed"
+        title = " ".join(e.title.split())
+        lines.append(f"- [{e.type}{state}] {title if len(title) <= 240 else title[:239].rsplit(' ', 1)[0] + ' …'}")
+    lines.append("This edit was stopped once so you can take it into account. Make the edit again to continue.")
+    return "\n".join(lines)
 
 
 def outside_message(file: str, tasks: list[str]) -> str:

@@ -243,6 +243,81 @@ class CoordTests(unittest.TestCase):
         self.assertEqual(hooks.mcp_line("bitabu", "codex"), "codex mcp add bitabu -- bitabu mcp")
         self.assertEqual(hooks.mcp_line("bitabu", "gemini"), "gemini mcp add bitabu bitabu mcp")
 
+    def entry(self, type_: str, topic: str, text: str, affects: list[str], supersedes: str = "",
+              status: str = "confirmed") -> str:
+        id_ = f"2026-01-01-test-{topic}"
+        body = "\n".join(f"  - {a}" for a in affects)
+        write(self.repo, f".worklog/{type_}s/{id_}.md",
+              f"---\ntype: {type_}\nid: {id_}\nstatus: {status}\nstage: STAGE_01\naffects:\n{body}\n"
+              f"supersedes: {supersedes}\n---\n{text}\n")
+        return id_
+
+    def deny(self, reply: dict | None) -> str:
+        self.assertIsNotNone(reply)
+        out = reply["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "deny")
+        return out["permissionDecisionReason"]
+
+    def test_pitfall_in_force_stops_the_first_edit(self):
+        self.entry("pitfall", "round", "Never round before tax: add tax, then round once.", ["src/job.py"])
+        self.entry("decision", "cents", "Amounts are stored in integer cents.", ["src/job.py"], status="proposed")
+        reason = self.deny(self.hook("pre-edit", A, self.repo, "src/job.py"))
+        self.assertIn("before editing src/job.py, read what is in force on it:", reason)
+        self.assertIn("- [pitfall] Never round before tax: add tax, then round once.", reason)
+        self.assertIn("- [decision, proposed] Amounts are stored in integer cents.", reason)
+        self.assertLess(reason.index("[pitfall]"), reason.index("[decision"))            # pitfalls first
+        self.assertIn("Make the edit again to continue", reason)
+        self.assertIsNone(self.hook("pre-edit", A, self.repo, "src/job.py"))             # once per chat and file
+        self.assertIn("Never round", self.deny(self.hook("pre-edit", B, self.repo, "src/job.py")))  # another chat
+        self.assertIsNone(self.hook("pre-edit", A, self.repo, "src/other.py"))           # nothing in force there
+
+    def test_shown_for_the_whole_chat(self):
+        self.entry("pitfall", "round", "Never round before tax.", ["src/job.py"])
+        self.deny(self.hook("pre-edit", A, self.repo, "src/job.py"))
+        path = coord.store_path(self.repo)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["acks"] = {k: t - coord.ACK_WINDOW - 60 for k, t in data.get("acks", {}).items()}
+        path.write_text(json.dumps(data), encoding="utf-8")                              # 10 minutes later
+        self.assertIsNone(self.hook("pre-edit", A, self.repo, "src/job.py"))
+
+    def test_superseded_entry_does_not_stop(self):
+        old = self.entry("pitfall", "old", "Round each line.", ["src/job.py"])
+        self.entry("decision", "new", "Round once, at the end.", ["src/other.py"], supersedes=old)
+        self.assertIsNone(self.hook("pre-edit", A, self.repo, "src/job.py"))
+
+    def test_entry_follows_a_renamed_file(self):
+        self.entry("pitfall", "round", "Never round before tax.", ["src/job.py"])
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "pitfall")
+        git(self.repo, "mv", "src/job.py", "src/billing.py")
+        git(self.repo, "commit", "-qm", "rename")
+        self.assertIn("before editing src/billing.py", self.deny(self.hook("pre-edit", A, self.repo, "src/billing.py")))
+
+    def test_held_and_in_force_stop_once_with_both_reasons(self):
+        self.entry("pitfall", "round", "Never round before tax.", ["src/job.py"])
+        self.hook("post-edit", A, self.repo, "src/job.py")
+        reply = self.hook("pre-edit", B, self.repo, "src/job.py")
+        reason = self.deny(reply)
+        self.assertIn("src/job.py is held by chat aaaa1111", reason)
+        self.assertIn("[pitfall] Never round before tax.", reason)
+        self.assertIn("held by chat aaaa1111", reply["systemMessage"])
+        self.assertIn("1 pitfall entry in force", reply["systemMessage"])
+        again = self.hook("pre-edit", B, self.repo, "src/job.py")                        # one stop for both
+        self.assertNotIn("hookSpecificOutput", again)
+
+    def test_in_force_in_gemini_and_codex_words(self):
+        self.entry("pitfall", "round", "Never round before tax.", ["src/job.py"])
+        gemini = hooks.for_agent(hooks.handle("pre-edit", {
+            "session_id": A, "cwd": str(self.repo), "tool_name": "replace",
+            "tool_input": {"file_path": str(self.repo / "src/job.py")}}), "gemini")
+        self.assertEqual(gemini["decision"], "deny")
+        self.assertIn("[pitfall] Never round before tax.", gemini["reason"])
+        codex = hooks.for_agent(hooks.handle("pre-edit", {
+            "session_id": B, "cwd": str(self.repo), "tool_name": "apply_patch",
+            "tool_input": {"command": "*** Begin Patch\n*** Update File: src/job.py\n@@\n-A = 1\n+A = 2\n*** End Patch\n"}}),
+            "codex")
+        self.assertIn("[pitfall] Never round before tax.", self.deny(codex))
+
     def test_hook_reads_utf8_in_a_path_with_accents(self):
         # the agent sends UTF-8; a Windows pipe would otherwise be decoded in the ANSI code page
         repo = Path(self.tmp.name) / "José Ñandú"
