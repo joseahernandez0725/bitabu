@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-09-desktop-4uf2dqm-repeatable-measurement
-status: proposed
+status: confirmed
 stage: STAGE_21
 affects:
   - scripts/measure_agents.py
