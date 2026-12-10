@@ -51,6 +51,9 @@ class DemoTests(unittest.TestCase):
         text = queries.format_context(queries.context_for(self.db, "bitabu-demo", "src/payments.py"))
         self.assertLess(text.index("Never round before tax"), text.index("checkout/2 [done]"))
         self.assertIn("docs/payments.md (doc) — may be stale", text)
+        self.assertIn("Never round before tax: add tax to the subtotal, then round once. "
+                      "[2026-11-02-demo-laptop-never-round-before-tax, written by Demo Author]", text)
+        self.assertIn("Who knows it (most commits on it):\n- Demo Author: 3 commits, latest 2026-11-06", text)
 
     def test_log_is_clean_with_one_open_stage(self):
         wl, issues = worklog.check(self.repo)

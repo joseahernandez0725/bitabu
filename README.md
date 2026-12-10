@@ -198,7 +198,7 @@ Markdown files stay the source of truth; the graph is rebuilt on each machine an
 ```sh
 bitabu stale              # done tasks whose code changed after they were ticked, grouped by the commit that did it
 bitabu stale --docs       # docs that mention code changed after the doc was last edited
-bitabu context <file>     # before editing: pitfalls, decisions, tasks, requirements, docs, recent commits
+bitabu context <file>     # before editing: pitfalls, decisions, tasks, requirements, docs, recent commits, who knows it
 ```
 
 A task counts as reviewed only when a commit changes its own lines in `tasks.md`. When the code moved on, the spec can
@@ -296,7 +296,7 @@ Only the board stays on one machine: who holds which file right now.
 | `bitabu demo [folder]` | Creates the invented sample repository and builds its graph |
 | `bitabu build` | Rebuilds the graph (official `git-to-graph` on Linux/macOS, built-in importer on Windows) |
 | `bitabu stale [--docs]` | Tasks or docs that stopped matching the code, with the commit that caused it |
-| `bitabu context <file>` | What to know before touching a file |
+| `bitabu context <file>` | What to know before touching a file, and who knows it |
 | `bitabu sync [--peek] [--session <id>]` | What changed since the last chat on this machine; with a session id, that chat's start summary plus what arrived since |
 | `bitabu spec show / propose / pending / apply / reject` | Read and change the wording of a requirement or task |
 | `bitabu log check / list / propose / pending / confirm` | The log (alias `bitacora`); `check` exits 1 on errors |
@@ -315,7 +315,7 @@ Only the board stays on one machine: who holds which file right now.
 | MCP tool | For the agent |
 |---|---|
 | `since_last_sync` | What changed since the last chat on this machine; with a session id, that chat's start summary plus what arrived since |
-| `context_for` | Before editing a file |
+| `context_for` | Before editing a file: what applies to it, and who knows it |
 | `stale_tasks`, `stale_docs` | What stopped being true, with its commit |
 | `spec_item`, `propose_spec_change` | Read a requirement or task; propose new wording (a person applies it) |
 | `propose_decision`, `propose_pitfall` | Record a decision or pitfall (a person confirms it) |

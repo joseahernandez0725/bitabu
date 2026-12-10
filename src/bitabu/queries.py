@@ -73,9 +73,26 @@ ORDER BY changed_since DESC, doc LIMIT $limit
 CONTEXT_ENTRIES = """
 MATCH (e:Entry)-[:AFFECTS]->(:File {path: $path})
 WHERE e.current AND e.type IN ['pitfall', 'decision']
-RETURN e.id AS id, e.type AS type, e.status AS status, e.stage AS stage, e.text AS text
+OPTIONAL MATCH (e)-[:RECORDED_IN]->(:File)<-[:RENAMED_TO*0..10]-(:File)<-[:TOUCHED]-(c:Commit)<-[:AUTHORED]-(p:Person)
+WITH e, c, p ORDER BY c.authored_at
+WITH e, [x IN collect(p.name) WHERE x IS NOT NULL] AS writers
+RETURN e.id AS id, e.type AS type, e.status AS status, e.stage AS stage, e.text AS text,
+       head(writers) AS written_by
 ORDER BY CASE e.type WHEN 'pitfall' THEN 0 ELSE 1 END, e.date DESC, e.id
 LIMIT $limit
+"""
+
+# Who knows a file: the authors of the commits that touched it, under its current path or an
+# earlier one (the same renames as CONTEXT_COMMITS).
+CONTEXT_PEOPLE = """
+MATCH (f:File {path: $path})
+OPTIONAL MATCH (old:File)-[:RENAMED_TO*1..10]->(f)
+WITH f, collect(DISTINCT old) AS olds
+UNWIND [f] + olds AS n
+MATCH (p:Person)-[:AUTHORED]->(c:Commit)-[:TOUCHED]->(n)
+WITH p, count(DISTINCT c) AS commits, max(c.authored_at) AS last
+RETURN p.name AS name, commits, toString(last) AS last
+ORDER BY commits DESC, last DESC, name LIMIT $limit
 """
 
 CONTEXT_COMMITS = """
@@ -124,6 +141,7 @@ def context_for(db: Relate, prefix: str, path: str, limit: int = 8, max_shared: 
         "docs": db.read(CONTEXT_DOCS, path=p, limit=limit),
         "recent_commits": db.read(CONTEXT_COMMITS, path=p, limit=5),
         "changes_with": db.read(CONTEXT_COUPLED, path=p, limit=5),
+        "people": db.read(CONTEXT_PEOPLE, path=p, limit=3),
     }
 
 
@@ -222,7 +240,8 @@ def format_context(ctx: dict, req_text: int = 4, req_chars: int = 260) -> str:
             out.append(f"\n{heading}")
             for e in rows:
                 state = "" if e["status"] == "confirmed" else " (proposed, not approved yet)"
-                out.append(f"- {_short(e['text'], 300)} [{e['id']}{state}]")
+                by = f", written by {e['written_by']}" if e.get("written_by") else ""
+                out.append(f"- {_short(e['text'], 300)} [{e['id']}{state}{by}]")
     if ctx["tasks"]:
         out.append("\nTasks that implement it:")
         for t in ctx["tasks"]:
@@ -250,4 +269,7 @@ def format_context(ctx: dict, req_text: int = 4, req_chars: int = 260) -> str:
     if ctx["changes_with"]:
         out.append("\nUsually changes together with:")
         out += [f"- {rel(c['file'])} ({c['times']}x)" for c in ctx["changes_with"]]
+    if ctx.get("people"):
+        out.append("\nWho knows it (most commits on it):")
+        out += [f"- {p['name']}: {_n(p['commits'], 'commit')}, latest {p['last'][:10]}" for p in ctx["people"]]
     return "\n".join(out)

@@ -29,8 +29,9 @@ TOOLS = [
     {
         "name": "context_for",
         "description": ("What to know before touching a file: the tasks that implement it and the requirements "
-                        "they cover, the docs that mention it, whether any of them may be stale, its recent commits "
-                        "and the files that usually change with it. Call it before editing a file."),
+                        "they cover, the docs that mention it, whether any of them may be stale, its recent commits, "
+                        "the files that usually change with it, and who knows it (the people with the most commits "
+                        "on it, and who wrote each pitfall and decision). Call it before editing a file."),
         "inputSchema": {"type": "object", "properties": {
             "path": {"type": "string", "description": "Repo-relative path, e.g. src/app/job.py"}},
             "required": ["path"]},

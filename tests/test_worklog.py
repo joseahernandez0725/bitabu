@@ -150,9 +150,58 @@ class WorklogGraphTests(unittest.TestCase):
         ctx = queries.context_for(self.db, "log-repo", "src/new_name.py")
         self.assertEqual([c["subject"] for c in ctx["recent_commits"]], ["rename", "log"])
 
+    def test_who_knows_a_file_follows_renames(self):
+        ctx = queries.context_for(self.db, "log-repo", "src/new_name.py")
+        self.assertEqual([(p["name"], p["commits"]) for p in ctx["people"]], [("Test", 2)])
+
     def test_log_entries_are_not_stale_docs(self):
         kinds = {r["kind"] for r in queries.stale_docs(self.db)}
         self.assertFalse(kinds & {"worklog", "stage"})
+
+
+class WhoKnowsTests(unittest.TestCase):
+    """context_for names the people with the most commits on a file, and who wrote each entry in force."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        repo = cls.repo = root / "who-repo"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        write(repo, "src/a.py", "A = 1\n")
+        write(repo, *entry("stage", "stage-01", "open", "STAGE_01"))
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "start")                                   # Test: 1 commit on a.py
+        for n in (2, 3):
+            write(repo, "src/a.py", f"A = {n}\n")
+            git(repo, "commit", "-qam", f"a {n}", "--author=Ana <ana@example.invalid>")  # Ana: 2
+        write(repo, *entry("pitfall", "by-ana", "confirmed", "STAGE_01", ["src/a.py"]))
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "pitfall", "--author=Ana <ana@example.invalid>")
+        write(repo, *entry("decision", "not-committed", "proposed", "STAGE_01", ["src/a.py"]))
+        cls.graph = root / "graph"
+        build(repo, cls.graph, importer="builtin")
+        cls.db = Relate(cls.graph, read_only=True)
+        cls.ctx = queries.context_for(cls.db, "who-repo", "src/a.py")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.tmp.cleanup()
+
+    def test_people_by_commits(self):
+        self.assertEqual([(p["name"], p["commits"]) for p in self.ctx["people"]], [("Ana", 2), ("Test", 1)])
+        text = queries.format_context(self.ctx)
+        self.assertIn("Who knows it (most commits on it):\n- Ana: 2 commits, latest ", text)
+        self.assertNotIn("ana@example.invalid", text)   # names only, never an email
+
+    def test_who_wrote_each_entry(self):
+        by = {e["id"]: e["written_by"] for e in self.ctx["entries"]}
+        self.assertEqual(by, {f"{M}-by-ana": "Ana", f"{M}-not-committed": None})  # not in a commit yet: no one
+        text = queries.format_context(self.ctx)
+        self.assertIn(f"[{M}-by-ana, written by Ana]", text)
+        self.assertIn(f"[{M}-not-committed (proposed, not approved yet)]", text)
 
 
 if __name__ == "__main__":
