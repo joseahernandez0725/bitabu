@@ -41,21 +41,30 @@ def write(repo: Path, graph: Path, out: Path) -> Path:
 
 # --------------------------------------------------------------------------- bitabu graph --serve
 class LiveData:
-    """What `--serve` answers: the board is read on every request (cheap); the graph is rebuilt only when HEAD moves."""
+    """What `--serve` answers: the board is read on every request (cheap); the graph is rebuilt only when HEAD moves
+    or the log changes (a stage opened, an entry proposed or confirmed), since the stages are relations in it."""
 
     def __init__(self, repo: Path, graph: Path, rebuild=None):
         self.repo, self.graph = repo.resolve(), graph
         self.rebuild = rebuild           # callable(repo, graph); None: never rebuild (tests)
         self.lock = threading.Lock()
-        self.built_head = _head(self.repo) if graph.exists() else ""
+        self.built = _state(self.repo) if graph.exists() else ""
 
     def data(self) -> dict:
         with self.lock:                  # one rebuild at a time; readers wait instead of reading a half-built graph
-            head = _head(self.repo)
-            if self.rebuild and (head != self.built_head or not self.graph.exists()):
+            state = _state(self.repo)
+            if self.rebuild and (state != self.built or not self.graph.exists()):
                 self.rebuild(self.repo, self.graph)
-                self.built_head = head
+                self.built = state
             return view_data.collect(self.repo, self.graph)
+
+
+def _state(repo: Path) -> str:
+    """HEAD plus each log file's name, size and time: what the graph was built from."""
+    log = repo / ".worklog"
+    files = sorted((str(f.relative_to(log)), f.stat().st_size, f.stat().st_mtime_ns)
+                   for f in log.rglob("*.md")) if log.is_dir() else []
+    return f"{_head(repo)} {hash(tuple(files))}"
 
 
 def _head(repo: Path) -> str:

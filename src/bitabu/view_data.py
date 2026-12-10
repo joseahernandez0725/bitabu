@@ -1,5 +1,8 @@
 """The data behind `bitabu graph`: everything the view shows comes from here, nothing is made up by the view.
 
+Stages, their commits, their tasks and their owners are relations `bitabu build` wrote (see `stagegraph`); this
+module reads them with Cypher. The board of live chats is read as it is, since it changes between builds.
+
 Definitions (each one recorded as a decision in the log):
 - team: git author + machine ("Ana @ laptop-2"); a stage's machine comes from the id of the entry that opened it,
   its author from the commit that added that entry; chats on this machine come from the session board.
@@ -17,7 +20,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import coord, queries, worklog, writer
+from . import coord, queries, writer
 from .relate_client import Relate
 
 ACTIVE_FOR = 5 * 60   # seconds: a team that acted in the last 5 minutes is "active"
@@ -32,22 +35,26 @@ def _iso(ts: float) -> str:
     return _dt.datetime.fromtimestamp(ts, _dt.timezone.utc).isoformat(timespec="seconds")
 
 
-def _added_in(repo: Path, rel: str) -> tuple[str, str, float]:
-    """(sha, author name, unix time) of the commit that added a file; empty when not committed yet."""
-    out = _git(repo, "log", "--diff-filter=A", "--format=%H%x1f%aN%x1f%at", "--", rel).strip().splitlines()
-    if not out:
-        return "", "", 0.0
-    sha, name, at = out[-1].split("\x1f")
-    return sha, name, float(at)
+# Each stage: the entry that opened it, the machine in that entry's id, the author of the commit that added it, and
+# whether a closing entry exists.
+STAGES = """
+MATCH (o:Stage {opens_stage: true})
+OPTIONAL MATCH (o)-[:ON_MACHINE]->(m:Machine)
+OPTIONAL MATCH (o)-[:ADDED_IN]->(oc:Commit)
+OPTIONAL MATCH (oc)<-[:AUTHORED]-(p:Person)
+RETURN o.stage AS stage, o.text AS body, m.name AS machine, p.name AS author,
+       toString(oc.authored_at) AS opened_at,
+       EXISTS { MATCH (x:Stage {stage: o.stage}) WHERE x.status = 'closed' } AS closed
+ORDER BY stage
+"""
 
-
-def _machine(entry_id: str, stage: str) -> str:
-    """The machine in a stage entry's id: between the date and the topic, which starts with the stage name.
-
-    An id alone is ambiguous (in "2026-11-02-demo-laptop-x" the machine could be "demo"), but a stage entry's topic
-    always starts with "stage-<nn>", so it can be split there."""
-    m = re.match(r"^\d{4}-\d{2}-\d{2}-(.+?)-" + re.escape(stage.lower().replace("_", "-")) + r"(?:-|$)", entry_id)
-    return m.group(1) if m else "?"
+# Each stage's commits in git's order, with their author.
+STAGE_COMMITS = """
+MATCH (c:Commit)-[r:IN_STAGE]->(o:Stage)
+OPTIONAL MATCH (p:Person)-[:AUTHORED]->(c)
+RETURN o.stage AS stage, c.sha AS sha, c.subject AS subject, toString(c.authored_at) AS date, p.name AS author
+ORDER BY stage, r.order
+"""
 
 
 def collect(repo: Path, graph: Path, now: float | None = None) -> dict:
@@ -55,7 +62,6 @@ def collect(repo: Path, graph: Path, now: float | None = None) -> dict:
     prefix = repo.name
     rel = lambda p: p.split("/", 1)[1] if p.startswith(prefix + "/") else p  # noqa: E731
     now = now if now is not None else _dt.datetime.now(_dt.timezone.utc).timestamp()
-    wl = worklog.load(repo)
     me = _git(repo, "config", "user.name").strip() or "me"
 
     with Relate(graph, read_only=True) as db:
@@ -67,8 +73,14 @@ def collect(repo: Path, graph: Path, now: float | None = None) -> dict:
         affects = db.read("MATCH (e:Entry)-[:AFFECTS]->(f:File) WHERE e.current AND e.type IN ['decision', 'pitfall'] "
                           "RETURN e.id AS id, e.type AS type, e.title AS title, f.path AS file")
         stale_docs = {r["doc"]: r for r in queries.stale_docs(db)}
-        commits = db.read("MATCH (c:Commit) OPTIONAL MATCH (p:Person)-[:AUTHORED]->(c) "
-                          "RETURN c.sha AS sha, c.subject AS subject, toString(c.authored_at) AS date, p.name AS author")
+        # stages, their owners, commits and tasks: relations `bitabu build` wrote (stagegraph)
+        stage_list = db.read(STAGES)
+        stage_commits_rows = db.read(STAGE_COMMITS)
+        stage_task_rows = db.read("MATCH (t:Task)-[:IN_STAGE]->(o:Stage) RETURN DISTINCT o.stage AS stage, t.key AS task")
+        left_stale = db.read("MATCH (c:Commit)-[:LEFT_STALE]->(t:Task) RETURN c.sha AS sha, t.key AS task")
+        log_rows = db.read("MATCH (e:Entry) WHERE e.current AND e.type IN ['decision', 'pitfall', 'handover'] "
+                           "RETURN e.id AS id, e.type AS type, e.title AS title, e.status AS status, e.date AS date "
+                           "ORDER BY id DESC")
 
     files_of: dict[str, list[str]] = {}
     for r in impl:
@@ -76,8 +88,15 @@ def collect(repo: Path, graph: Path, now: float | None = None) -> dict:
     revisited_by: dict[str, set[str]] = {}
     for r in revisits:
         revisited_by.setdefault(r["sha"], set()).add(r["task"])
-    commit_info = {c["sha"]: c for c in commits}
-    order = _git(repo, "log", "--reverse", "--no-merges", "--format=%H").split()
+    stale_by: dict[str, set[str]] = {}
+    for r in left_stale:
+        stale_by.setdefault(r["sha"], set()).add(r["task"])
+    commits_of: dict[str, list[dict]] = {}
+    for r in stage_commits_rows:
+        commits_of.setdefault(r["stage"], []).append(r)
+    tasks_of: dict[str, set[str]] = {}
+    for r in stage_task_rows:
+        tasks_of.setdefault(r["stage"], set()).add(r["task"])
 
     # ------------------------------------------------------------------ board and teams
     board = coord.load(repo)
@@ -95,51 +114,26 @@ def collect(repo: Path, graph: Path, now: float | None = None) -> dict:
 
     # ------------------------------------------------------------------ stages
     stage_rows = []
-    by_stage: dict[str, list[worklog.Entry]] = {}
-    for e in wl.entries.values():
-        if e.type == "stage":
-            by_stage.setdefault(e.stage, []).append(e)
-    closed_stages = wl.closed_stages()
-    for stage, entries in sorted(by_stage.items()):
-        closing = min((e for e in entries if e.status == "closed"), key=lambda e: e.id, default=None)
-        # early stages of a log may have been recorded closed in one entry: that entry opens them too
-        opening = min((e for e in entries if e.status == "open"), key=lambda e: e.id, default=closing)
-        if opening is None:
-            continue
-        open_sha, author, open_at = _added_in(repo, opening.path)
-        owner = team(author or me, _machine(opening.id, stage))
-        owner["last"] = max(owner["last"], open_at)
-        close_sha = _added_in(repo, closing.path)[0] if closing else ""
-        if open_sha in order:
-            start = order.index(open_sha)
-            closes_other = any(e.status == "closed" and e.stage != stage and _added_in(repo, e.path)[0] == open_sha
-                               for es in by_stage.values() for e in es)
-            if closes_other:
-                start += 1
-            end = order.index(close_sha) + 1 if close_sha in order else len(order)
-            shas = order[start:end]
-        else:
-            shas = []
-        stage_commits, stage_tasks, other_authors = [], set(), set()
-        for sha in shas:
-            info = commit_info.get(sha, {})
+    for s in stage_list:
+        stage = s["stage"]
+        owner = team(s["author"] or me, s["machine"] or "?")
+        owner["last"] = max(owner["last"], _parse(s["opened_at"] or ""))
+        stage_commits, other_authors = [], set()
+        for info in commits_of.get(stage, []):
+            sha = info["sha"]
             effects = [{"task": t, "effect": "revisited"} for t in sorted(revisited_by.get(sha, ()))]
-            stage_tasks |= revisited_by.get(sha, set())
-            left_stale = [t for t, r in sorted(stale.items())
-                          if any(c["sha"] == sha for f in r["files"] for c in f["changes"])]
-            effects += [{"task": t, "effect": "stale"} for t in left_stale]
-            stage_tasks |= set(left_stale)   # a task this stage left stale belongs to it too
+            effects += [{"task": t, "effect": "stale"} for t in sorted(stale_by.get(sha, ()))]
             if info.get("author"):
                 same = info["author"] == owner["name"]
                 t = team(info["author"], owner["machine"] if same else "?")  # git does not record machines
-                t["last"] = max(t["last"], _parse(info.get("date", "")))
+                t["last"] = max(t["last"], _parse(info.get("date") or ""))
                 if not same:
                     other_authors.add(t["key"])
-            stage_commits.append({"sha": sha[:7], "subject": info.get("subject", ""), "date": info.get("date", ""),
+            stage_commits.append({"sha": sha[:7], "subject": info.get("subject") or "", "date": info.get("date") or "",
                                   "effects": effects})
-        stage_rows.append({"name": stage, "title": opening.body.split(":", 1)[-1].strip(),
-                           "status": "closed" if stage in closed_stages else "open",
-                           "owner": owner["key"], "others": sorted(other_authors), "tasks": sorted(stage_tasks),
+        stage_rows.append({"name": stage, "title": (s["body"] or "").split(":", 1)[-1].strip(),
+                           "status": "closed" if s["closed"] else "open",
+                           "owner": owner["key"], "others": sorted(other_authors), "tasks": sorted(tasks_of.get(stage, ())),
                            "commits": stage_commits})
 
     # ------------------------------------------------------------------ tasks
@@ -167,9 +161,8 @@ def collect(repo: Path, graph: Path, now: float | None = None) -> dict:
                           "claim_last": _iso(holder_session.get("seen", 0.0)) if holder_session.get("seen") else ""})
 
     # ------------------------------------------------------------------ log
-    current = [e for e in wl.entries.values() if wl.current(e.id) and e.type in ("decision", "pitfall", "handover")]
-    log = {kind: [{"id": e.id, "title": e.title, "status": e.status, "date": e.date}
-                  for e in sorted(current, key=lambda e: e.id, reverse=True) if e.type == kind]
+    log = {kind: [{"id": e["id"], "title": e["title"], "status": e["status"], "date": e["date"]}
+                  for e in log_rows if e["type"] == kind]
            for kind in ("decision", "pitfall", "handover")}
 
     team_rows = []

@@ -39,8 +39,8 @@ class ReadmeQueryTests(unittest.TestCase):
         cls.db.close()
         cls.tmp.cleanup()
 
-    def test_three_queries_with_their_output(self):
-        self.assertEqual(len(self.pairs), 3)
+    def test_four_queries_with_their_output(self):
+        self.assertEqual(len(self.pairs), 4)
 
     def test_each_query_prints_what_the_readme_shows(self):
         for statement, shown in self.pairs:

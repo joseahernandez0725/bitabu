@@ -68,6 +68,26 @@ class GraphHtmlTests(unittest.TestCase):
         self.assertEqual(re.findall(r"fetch\('([^'?]+)", script), ["data.json"])
         self.assertIn("const LIVE = false;", script)
 
+    def test_stages_are_relations_in_the_graph(self):
+        from bitabu.relate_client import Relate
+        with Relate(default_graph(self.repo), read_only=True) as db:
+            rows = db.read("MATCH (c:Commit)-[r:IN_STAGE]->(o:Stage) RETURN o.stage AS stage, c.sha AS sha "
+                           "ORDER BY stage, r.order")
+            owners = db.read("MATCH (o:Stage {opens_stage: true})-[:ON_MACHINE]->(m:Machine) "
+                             "MATCH (o)-[:ADDED_IN]->(:Commit)<-[:AUTHORED]-(p:Person) "
+                             "RETURN o.stage AS stage, m.name AS machine, p.name AS author ORDER BY stage")
+            tasks = db.read("MATCH (t:Task)-[r:IN_STAGE]->(o:Stage {stage: 'STAGE_02'}) "
+                            "RETURN t.key AS task, r.effect AS effect ORDER BY task")
+            stale = db.read("MATCH (c:Commit)-[:LEFT_STALE]->(t:Task) RETURN c.sha AS sha, t.key AS task")
+        by_graph = {}
+        for r in rows:
+            by_graph.setdefault(r["stage"], []).append(r["sha"][:7])
+        self.assertEqual(by_graph, {s["name"]: [c["sha"] for c in s["commits"]] for s in self.data["stages"]})
+        self.assertEqual(owners, [{"stage": s, "machine": "demo-laptop", "author": "Demo Author"}
+                                  for s in ("STAGE_01", "STAGE_02")])
+        self.assertEqual(tasks, [{"task": "checkout/2", "effect": "stale"}, {"task": "checkout/4", "effect": "revisited"}])
+        self.assertEqual([(r["sha"][:7], r["task"]) for r in stale], [("4575df5", "checkout/2")])
+
     def test_collect_needs_no_html(self):
         data = view_data.collect(self.repo, default_graph(self.repo))
         self.assertEqual(data["project"], "bitabu-demo")
@@ -122,6 +142,15 @@ class ServeTests(unittest.TestCase):
         self.assertEqual(len(self.rebuilds), before + 1)              # HEAD moved: rebuilt once
         json.loads(self.get("/data.json"))
         self.assertEqual(len(self.rebuilds), before + 1)              # and not again while HEAD stays
+
+    def test_a_new_log_entry_triggers_a_rebuild(self):
+        from bitabu import writer
+        json.loads(self.get("/data.json"))
+        before = len(self.rebuilds)
+        writer.propose(self.repo, "pitfall", "Receipts print in cents.", affects=["src/receipts.py"])
+        data = json.loads(self.get("/data.json"))
+        self.assertEqual(len(self.rebuilds), before + 1)              # the stages and the log live in the graph
+        self.assertIn("Receipts print in cents.", [e["title"] for e in data["log"]["pitfall"]])
 
     def test_unknown_paths_are_404(self):
         with self.assertRaises(urllib.error.HTTPError) as ctx:

@@ -84,7 +84,7 @@ Task 4 changed too, but the same commit revised the task's own lines in the spec
 
 ![The demo's graph: project, team, two stages, the stale task in red with a lilac line to each of its two stages, and each stage's commits](docs/img/graph.png)
 
-*The view is a tree built from the graph, the log and git.*
+*The view is a tree; every panel is a multi-hop graph query, and the chats come live from the board.*
 
 ```sh
 bitabu graph --html       # writes .bitabu/graph.html: one file, opens with a double click, no network
@@ -108,7 +108,7 @@ everything with every name).
 ## Why a graph (and why Relate)
 
 BitaBu's questions are a few hops long and often ask for something that is *not* there (no later review, no newer
-doc). Here are three, as the Cypher BitaBu runs, on the demo above. Run them inside `bitabu-demo`; the output is what
+doc). Here are four, as the Cypher BitaBu runs, on the demo above. Run them inside `bitabu-demo`; the output is what
 they print there.
 
 **1. "What changed under my feet?"** Done tasks whose code changed later, with no commit revising the task's own lines
@@ -155,11 +155,30 @@ RETURN d.path AS doc, f.path AS file, c.subject AS changed_by"
 {"doc": "bitabu-demo/docs/payments.md", "file": "bitabu-demo/src/payments.py", "changed_by": "payments: optional tip added to the charge"}
 ```
 
+**4. "In which stage did this task go stale, who worked there, and what did they record?"** From the task to the
+commit that left it stale, its stage, the team that opened the stage, and the decisions and pitfalls recorded in it.
+
+```sh
+bitabu query "MATCH (t:Task {key: 'checkout/2'})<-[:LEFT_STALE]-(c:Commit)-[:IN_STAGE]->(s:Stage)
+MATCH (s)-[:ON_MACHINE]->(m:Machine), (s)-[:ADDED_IN]->(:Commit)<-[:AUTHORED]-(p:Person)
+OPTIONAL MATCH (e:Entry)-[:PART_OF]->(s) WHERE e.type IN ['decision', 'pitfall'] AND e.current
+RETURN c.subject AS left_stale_by, s.stage AS stage, p.name + ' @ ' + m.name AS team, collect(e.title) AS recorded_there"
+```
+
+```text
+{"left_stale_by": "payments: optional tip added to the charge", "stage": "STAGE_02", "team": "Demo Author @ demo-laptop", "recorded_there": ["Refunds go back to the original payment, never to cash."]}
+```
+
+A stage is the log entry that opened it. `bitabu build` writes which commits belong to it (`IN_STAGE`, from the commit
+that opened it to the one that closed it), which tasks it revisited or left stale, and the machine in its id; the view
+reads its stages, teams and commits from these relations.
+
 **What Relate provides and what BitaBu adds.** Relate is the embedded graph database (one process, Cypher, an MCP
 server that BitaBu talks to), and its official `git-to-graph` extension writes the git half: `Commit`, `File`,
 `Person`, `TOUCHED`, `AUTHORED`, `CO_CHANGED`. BitaBu adds the other half — `Spec`, `Requirement`, `Task`, `Doc`,
 `MENTIONS`, `COMPLETED_IN`, `IMPLEMENTED_IN`, `REVISITED`, the log's `Decision`, `Pitfall`, `Stage`, `Handover` and
-`Change` with `AFFECTS` and `SUPERSEDES`, and `RENAMED_TO` — joined to Relate's half by the file path. The same
+`Change` with `AFFECTS` and `SUPERSEDES`, `RENAMED_TO`, and the stages' `IN_STAGE`, `LEFT_STALE`, `PART_OF`,
+`ADDED_IN` and `ON_MACHINE` to a `Machine` — joined to Relate's half by the file path. The same
 questions could be written in SQL, but as recursive joins and anti-joins; here each is one pattern.
 
 **What goes in git and what does not.** The graph is derived: every machine rebuilds it from the repository, and it is
