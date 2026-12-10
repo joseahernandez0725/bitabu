@@ -27,7 +27,12 @@ class PluginFiles(unittest.TestCase):
         plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(plugin["name"], "bitabu")
         from bitabu import __version__
+        import re
+        # one version in three places: claude plugin update brings new code only when plugin.json's version moves
+        # (found on Windows, where an update kept the old plugin at 0.1.0)
         self.assertEqual(plugin["version"], __version__)
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertEqual(re.search(r'^version = "([^"]+)"', pyproject, re.M).group(1), __version__)
         server = plugin["mcpServers"]["bitabu"]
         # through git, which BitaBu needs anyway: Windows starts MCP servers outside Git Bash, where `sh` is not on
         # PATH, but git runs a `!` alias with its own sh (found testing the plugin on Windows)

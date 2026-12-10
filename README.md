@@ -367,12 +367,14 @@ claude plugin install bitabu@bitabu               # every project; add --scope p
 ```
 
 Without the `claude` command on your PATH (the desktop app alone), the same two lines work inside Claude Code as
-`/plugin marketplace add joseahernandez0725/bitabu` and `/plugin install bitabu@bitabu`.
+`/plugin marketplace add joseahernandez0725/bitabu` and `/plugin install bitabu@bitabu`. To update it later,
+`claude plugin marketplace update bitabu` and then `claude plugin update bitabu@bitabu`; a copy installed before
+version 0.2.0 needs `claude plugin uninstall bitabu@bitabu` and the install line again.
 
 Installed for every project, it acts only in repositories that use BitaBu (a `.worklog/` or a `.bitabu/`; `bitabu
 build` makes one), and stays quiet where `bitabu hooks install` already put its hooks, so nothing runs twice. Tried on
-Linux on 2026-12-09 in a real Claude Code chat: start message, MCP tools, skills and the shell command, with nothing installed by
-hand. Its MCP server starts through git, which BitaBu needs anyway and which runs it with its own `sh`: Windows starts
+Linux and Windows on 2026-12-09 in real Claude Code chats: start message, MCP tools, skills and the shell command,
+with nothing installed by hand. Its MCP server starts through git, which BitaBu needs anyway and which runs it with its own `sh`: Windows starts
 MCP servers outside Git Bash, where `sh` is not on the PATH. If the tools do not load, the `bitabu` command in Claude's
 shell does the same.
 
