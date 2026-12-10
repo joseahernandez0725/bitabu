@@ -1,6 +1,7 @@
-Token measurement — contentbu at `a1ed652`, 2026-12-01
+Token estimate — contentbu at `a1ed652`, 2026-12-01
 
-Per file: what an agent reads today to know what applies to it (the instruction files plus every doc that mentions the file) against BitaBu's `context_for` answer. Tokens estimated as characters / 4.
+Per file: what an agent reads today to know what applies to it (the instruction files plus every doc that mentions the file) against BitaBu's `context_for` answer. Tokens estimated as characters / 4. Real Claude Code chats, measured the same day, gave −6% and −35% of context: see
+[`2026-12-01-contentbu-empirical.md`](2026-12-01-contentbu-empirical.md).
 
 Instruction files (9, ~9,981 tokens): `.kiro/steering/contentbu.md`, `.kiro/steering/new-app.md`, `.kiro/steering/new-industry.md`, `.kiro/steering/privacy.md`, `.kiro/steering/product.md`, `.kiro/steering/structure.md` …
 

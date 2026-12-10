@@ -1,26 +1,54 @@
 # BitaBu
 
-**Your AI agents forget what was decided, work from a spec that stopped being true weeks ago, and step on each other.
-BitaBu keeps a living spec, a stage log and a session board in a [Relate](https://relatedb.ai/) graph, so every chat
-starts from what is actually true.**
-
 [![CI](https://github.com/joseahernandez0725/bitabu/actions/workflows/ci.yml/badge.svg)](https://github.com/joseahernandez0725/bitabu/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-- **Plan:** it tells you which done tasks and which docs stopped matching the code, with the commit that did it, and
-  lets an agent propose the new wording for you to approve.
-- **Record:** decisions, pitfalls and stages live in the repository, one file each, and reach the agent exactly when
-  it touches the file they are about.
-- **Coordinate:** chats working at the same time see each other, and editing a file another chat holds stops once and
-  asks you first.
+**The project's logbook, checked against the code, for chats, people and agents working in parallel.**
+
+For developers who build with AI agents: one person with several chats at once, or a team on several computers. When
+several chats work on one repository, the spec falls behind the code, a decision stays in the chat that took it, and
+two chats edit the same file. BitaBu keeps what the project knows (its spec and docs, its decisions and pitfalls, its
+stages) in the repository, checks it against the code in a [Relate](https://relatedb.ai/) graph, and tells every chat,
+every person and every agent what is still true.
+
+- **Up to date with the code.** It tells you which done tasks and which docs no longer match the code, with the commit
+  that did it, and an agent proposes the new wording for you to approve.
+- **Less searching, fewer tokens.** Before an agent edits a file, one call (`context_for`) gives it that file's tasks,
+  requirements, decisions and pitfalls, and another (`stale_tasks`) gives it the stale tasks, instead of searching
+  with git call after call. Measured in real Claude Code chats on 2026-12-01: 3 turns instead of 19 and 35% less
+  context to find the stale tasks; 8 turns instead of 12 and 6% less context before editing a file
+  ([Results](#results)).
+- **In parallel, each on its own task.** Chats on one machine share a board: each takes a task with its brief (its
+  files, when it is done, what to read first) and checks it with `verify` before calling it done; editing a file
+  another chat holds stops once and asks you first. People on their own computers share the log through git, not in
+  real time. Claude Code, Gemini CLI and Codex join the same board; any agent that speaks MCP gets the tools.
+- **The person decides.** The agent proposes, the code verifies, the person approves: decisions, pitfalls and spec
+  changes are born proposed, and none is confirmed or applied over MCP. Closing a stage drafts its document from the
+  log and git.
+- **Relationships that answer the question.** Relate's `git-to-graph` extension writes the history; BitaBu adds the
+  spec, the docs and the log, joined by file path. "A done task whose code changed and that nobody reviewed since" is
+  one Cypher pattern: a path of relationships plus something missing
+  ([Why a graph](#why-a-graph-and-why-relate)).
+
+BitaBu keeps its own logbook from the first day, written on two machines (Windows and Linux): more than 120 entries and
+more than 20 stage documents. More than 110 tests run in CI on every push. It runs on your machine with Python, git and
+Relate.
+
+[Try it in 2 minutes](#try-it-in-2-minutes) · **Demo video (2 min):** [link]
 
 ## Try it in 2 minutes
 
-Needs Python 3.10+, git and the `relate` CLI ([install](#install)). `bitabu demo` creates a small invented repository
-(one made-up bakery, fixed dates, no network) and builds its graph:
+Needs Python 3.10+ and git. On macOS and Linux these lines install the rest; on Windows, install Relate as in
+[Install](#install) and skip the first two. `bitabu demo` creates a small invented repository (one made-up bakery,
+fixed dates, no network) and builds its graph:
 
 ```sh
-pip install -e .            # from this repository
+curl -sSfL https://relatedb.ai/install.sh | bash      # Relate (Windows: see Install)
+export PATH="$HOME/.local/bin:$PATH"                  # where the installer puts relate, for this terminal
+relate extension install git-to-graph
+git clone https://github.com/joseahernandez0725/bitabu && cd bitabu
+python3 -m venv .venv && . .venv/bin/activate         # Windows: python -m venv .venv; .venv\Scripts\activate
+pip install -e .
 bitabu demo                 # creates ./bitabu-demo
 cd bitabu-demo
 bitabu stale                # task 2 is stale: its code changed, its spec lines did not
@@ -51,7 +79,7 @@ Task 4 changed too, but the same commit revised the task's own lines in the spec
 
 ![The demo's graph: project, team, two stages, the stale task in red with a lilac line to each of its two stages, and each stage's commits](docs/img/graph.png)
 
-*The view is a tree; every panel is a multi-hop graph query.*
+*The view is a tree built from the graph, the log and git.*
 
 ```sh
 bitabu graph --html       # writes .bitabu/graph.html: one file, opens with a double click, no network
@@ -67,25 +95,6 @@ project in the centre. With `--serve`, a task someone claims gets a ring that pu
 active, teams show their last activity, and changes arrive as a short notice. On this machine that is real time;
 chats on other machines show up when they push and you pull. The view is read-only (`graph.html#all` opens
 everything with every name).
-
-## Results
-
-Measured on 2026-12-01 with real agents: the same question asked in two fresh Claude Code chats on two identical copies
-of a sample repository, one with BitaBu and one without, and read from the app's usage meter (whole context of the
-chat). Sample repo: ContentBu at commit `a1ed652`, the author's earlier project, which is private; the mechanics are
-reproducible with `bitabu demo`, the token numbers are not.
-
-| Question | Without BitaBu | With BitaBu |
-|---|---:|---:|
-| "What applies to this file before I change it?" | 97,009 tokens, 12 turns | 91,107 (−6%), 8 turns |
-| "Which done tasks have code that changed after?" | 127,643 tokens, 19 turns | 82,586 (−35%), 3 turns |
-
-On the first question both answers were equally good; BitaBu got there directly. On the second, BitaBu answered in 3
-turns instead of 19 and found every task the other chat found but one. Most of a chat's context is fixed (system
-prompt, tools) and an agent still reads the code to verify, so the saving depends on the question. `bitabu measure`
-gives a per-file upper bound — everything an agent could read about a file against the `context_for` answer — of about
-83,000 against 2,000 tokens (about 42×, characters ÷ 4) on the five most changed files; that is a ceiling, not what
-happens in a chat. Details, setup and how to reproduce: [`docs/measurements/`](docs/measurements/).
 
 ## Why a graph (and why Relate)
 
@@ -152,7 +161,24 @@ which merges cleanly; Relate's own Markdown mode was tried first and conflicted 
 The board of chats and claims is the one piece outside the graph: many short-lived hooks write it at once, and a Relate
 store admits one writer, so it is a small file in the git common directory.
 
-## The three pillars
+## Results
+
+Measured on 2026-12-01 with real agents: the same question asked in two fresh Claude Code chats on two identical copies
+of a sample repository, one with BitaBu and one without, and read from the app's usage meter (whole context of the
+chat). Sample repo: ContentBu at commit `a1ed652`, the author's earlier project, which is private; the mechanics are
+reproducible with `bitabu demo`, the token numbers are not.
+
+| Question | Without BitaBu | With BitaBu |
+|---|---:|---:|
+| "What applies to this file before I change it?" | 97,009 tokens, 12 turns | 91,107 (−6%), 8 turns |
+| "Which done tasks have code that changed after?" | 127,643 tokens, 19 turns | 82,586 (−35%), 3 turns |
+
+On the first question both answers were equally good; BitaBu got there directly. On the second, BitaBu answered in 3
+turns instead of 19 and found every task the other chat found but one. Most of a chat's context is fixed (system
+prompt, tools) and an agent still reads the code to verify, so the saving depends on the question. Details, setup and
+how to reproduce: [`docs/measurements/`](docs/measurements/).
+
+## How it works
 
 ### Plan: a spec that stays true
 
@@ -240,6 +266,20 @@ the first line of `.bitabu-verify`, committed), then adds what only the graph kn
 docs that mention them and were not updated, a done task whose own lines were not revised, and log errors. It reports
 and puts the result on the board next to the chat; it does not block anything.
 
+### Several people, each on their own computer
+
+What the others did reaches you through git, with nothing else to host:
+
+- **The log** is one Markdown file per entry, named `<date>-<machine>-<topic>.md`, so two machines never edit the same
+  file and git merges it cleanly.
+- **The graph** is never committed: each machine rebuilds it with `bitabu build`.
+- **A chat that starts** is told what came in since the last chat on that machine: the new commits, decisions,
+  pitfalls, spec changes and hand-overs, the stages closed, and what waits for a person's approval.
+- **To hand work over** to someone else: `bitabu log propose handover "…" --affects <file>`.
+- **In the view,** each person and machine is a team (`Ana @ laptop-2`) with its stages and its last activity.
+
+Only the board stays on one machine: who holds which file right now.
+
 ## Commands and MCP tools
 
 | Command | What it does |
@@ -257,7 +297,7 @@ and puts the result on the board next to the chat; it does not block anything.
 | `bitabu hooks install [--agent claude-code\|gemini\|codex]`, `bitabu hook <event>` | The hooks for Claude Code, Gemini CLI or Codex |
 | `bitabu graph --html [file]` | The project as a 3D, 2.5D or 2D view in one offline HTML file (read-only) |
 | `bitabu graph --serve [port]` | The same view live on localhost, refreshed every 5 s |
-| `bitabu measure` | Per-file upper bound of tokens: today's reading against `context_for` |
+| `bitabu measure` | Estimate (characters ÷ 4): what an agent could read about a file, against `context_for` |
 | `bitabu query "<cypher>"`, `bitabu stats` | Read-only Cypher on the graph; nodes by label |
 | `bitabu mcp` | The MCP server for any agent |
 
@@ -285,13 +325,10 @@ bitabu hooks install --agent codex    # .codex/hooks.json; then, once per machin
 ```
 
 Both run project hooks only once you trust the folder and the hooks. Codex names the files it edits inside its patch;
-BitaBu reads them from there, so one patch over several files is checked file by file. Run without a person
-(`codex exec`), Codex cancels every MCP call that needs an approval, and a chat that BitaBu told to call `context_for`
-first then stops before editing; approve BitaBu's tools in Codex's settings for unattended runs. Codex keeps its chats
-in a background server, so a chat leaves the board about a minute after you quit it, whether with `/quit` or by
-closing the window. Other agents take the MCP command in their own settings.
+BitaBu reads them from there, so one patch over several files is checked file by file. Other agents take the MCP
+command in their own settings.
 
-Tried on Linux with Claude Code, Gemini CLI 0.73.0 and Codex 0.175.0 in the demo: each agent's start message showed the
+Tried on Linux on 2026-12-09 with Claude Code, Gemini CLI 0.73.0 and Codex 0.175.0 in the demo: each agent's start message showed the
 chat of another agent and its task, and an edit by Gemini or Codex of a file the Claude Code chat held was stopped with
 the reason, then went through in Codex once the person agreed.
 
@@ -322,7 +359,7 @@ claude plugin install bitabu@bitabu               # every project; add --scope p
 
 Installed for every project, it acts only in repositories that use BitaBu (a `.worklog/` or a `.bitabu/`; `bitabu
 build` makes one), and stays quiet where `bitabu hooks install` already put its hooks, so nothing runs twice. Tried on
-Linux in a real Claude Code chat: start message, MCP tools, skills and the shell command, with nothing installed by
+Linux on 2026-12-09 in a real Claude Code chat: start message, MCP tools, skills and the shell command, with nothing installed by
 hand. Its MCP server starts with `sh`, which Windows has only inside Git Bash: there, if the tools do not load, the
 `bitabu` command in Claude's shell does the same.
 
@@ -333,9 +370,21 @@ hand. Its MCP server starts with `sh`, which Windows has only inside Git Bash: t
 - **Windows:** Relate's extension channel serves macOS and Linux only, so BitaBu includes an importer that writes the
   same schema; it is the path used during development. Same repository, same graph, on every platform.
 
+## Built with
+
+- **Relate:** the embedded graph database as a directory store (hooks and chats read it with `--read-only=live` while
+  one process writes), Cypher, its MCP server, and the official `git-to-graph` extension on Linux and macOS. On
+  Windows, where the extension is not available, BitaBu's own importer writes the same schema.
+- **Agents it works with:** Claude Code (hooks and MCP tools, or the plugin), Gemini CLI and Codex (hooks and MCP
+  tools).
+- **Third-party:** three.js, three-spritetext and 3d-force-graph (MIT), bundled for the offline view.
+- **AI tools:** Claude Code as a pair programmer; Gemini CLI and Codex to test the hooks. BitaBu itself calls no AI
+  model.
+
 ## Built during the hackathon
 
-Everything in this repository was written during the submission period, starting on 2026-11-30. The history shows it:
+Everything in this repository, except the libraries bundled in `src/bitabu/vendor/`, was written during the submission
+period, starting on 2026-11-30. The history shows it:
 every stage has its own document in `docs/stages/` and its log entries in `.worklog/`.
 
 Prior work that is **not** part of this project:
@@ -344,9 +393,20 @@ Prior work that is **not** part of this project:
 
 ## AI use
 
-BitaBu was built with Claude Code as a pair programmer; commits are co-authored. The design decisions, the measurements
-and the review of every stage were done by the author. BitaBu itself does not call any AI model: it is a plain Python
-tool that AI agents use through its CLI, hooks and MCP server.
+BitaBu was built with Claude Code as a pair programmer; commits are co-authored. Gemini CLI and Codex were used to test
+the hooks with those agents. The design decisions, the measurements and the review of every stage were done by the
+author. BitaBu itself does not call any AI model: it is a plain Python tool that AI agents use through its CLI, hooks
+and MCP server.
+
+## Limits
+
+- The board of chats is per machine; chats on other machines learn through git and the log, not in real time.
+- Automatic warnings need an agent with hooks (Claude Code, Gemini CLI or Codex); other agents get the MCP tools only.
+- Codex: run without a person (`codex exec`), it cancels every MCP call that needs an approval, so approve BitaBu's
+  tools in Codex's settings for unattended runs. And since Codex keeps its chats in a background server, a chat leaves
+  the board about a minute after you quit it.
+- Windows: no official `git-to-graph`, so BitaBu's importer builds the same graph; the plugin's MCP tools need `sh`
+  (Git Bash).
 
 ## What we got wrong
 
@@ -358,8 +418,11 @@ tool that AI agents use through its CLI, hooks and MCP server.
   commit changes its own lines.
 - **A warning nobody saw.** The first version of the edit hook answered "ask"; in Claude Code's auto permission mode
   that is resolved silently. It now stops the edit once and tells the agent why.
-- **An estimate that flattered us.** The first token figure was "42× fewer"; real chats gave −6% and −35%. The README
-  reports the measured numbers and keeps 42× only as an upper bound.
+- **An estimate that flattered us.** Before measuring, an estimate (characters ÷ 4) said "42× fewer tokens"; real chats
+  gave −6% and −35%. The README reports only the measured numbers.
+- **A brief that was too narrow.** In the first two-chat test of task briefs, one chat did not tick its own task: it took
+  `tasks.md` for a file outside its routes. The `tasks.md` of a task's own spec is now part of the task, and the brief
+  says so.
 
 ## Tests
 
@@ -367,7 +430,7 @@ tool that AI agents use through its CLI, hooks and MCP server.
 python -m unittest discover -s tests
 ```
 
-More than 60 tests; they build small invented repositories on the fly, and one of them runs the Cypher queries shown
+More than 110 tests; they build small invented repositories on the fly, and one of them runs the Cypher queries shown
 above from this README. No real project data is used.
 
 ## The name

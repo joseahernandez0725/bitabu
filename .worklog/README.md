@@ -30,7 +30,7 @@ id: 2026-11-30-desktop-4uf2dqm-builtin-git-importer   # = file name without .md
 status: confirmed         # proposed | confirmed  (stage: open | closed)
 stage: STAGE_01           # the stage it belongs to
 affects:                  # repo paths, "/"-separated, checked to exist
-  - src/organized_work/gitimport.py
+  - src/bitabu/gitimport.py
 supersedes:               # id of the entry this one replaces, if any
 ---
 One or two lines: what was decided.
@@ -43,5 +43,7 @@ Why: the reason.
 `STAGE_<NN>[<letter>]`: the number is the step of the build plan (a milestone); a letter marks a sub-stage, one
 piece of that step that closes on its own with its own short document (`STAGE_03A`, `STAGE_03B`…). A small step has
 no letter. Closed stages are never renamed.
+
+There is no STAGE_06: step 6 of the build plan, the graph view, was built inside stage 05 (STAGE_05G to STAGE_05I).
 
 Stage documents (the snapshot written when a stage closes) live in `docs/stages/` and are never edited afterwards.

@@ -1,6 +1,6 @@
 {
   "name": "bitabu",
-  "description": "BitaBu: plan, record, coordinate. Organized work for AI agents, on a Relate graph.",
+  "description": "BitaBu: the project's logbook, checked against the code. Built on Relate.",
   "owner": {
     "name": "Jose Alejandro Hernandez"
   },

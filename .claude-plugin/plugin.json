@@ -2,7 +2,7 @@
   "name": "bitabu",
   "displayName": "BitaBu",
   "version": "0.1.0",
-  "description": "A living spec, a stage log and a board of parallel chats on a Relate graph: every chat starts from what is actually true, and chats in one repository see each other. Acts only in repositories that use BitaBu (.worklog/ or .bitabu/).",
+  "description": "The project's logbook, checked against the code: a living spec and a stage log on a Relate graph, and a board of the parallel chats beside it. Acts only in repositories that use BitaBu (.worklog/ or .bitabu/).",
   "author": {
     "name": "Jose Alejandro Hernandez"
   },
