@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-09-jose-plugin-version
-status: proposed
+status: confirmed
 stage: STAGE_16
 affects:
   - .claude-plugin/plugin.json
