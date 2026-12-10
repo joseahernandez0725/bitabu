@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-09-desktop-4uf2dqm-context-who-knows
-status: proposed
+status: confirmed
 stage: STAGE_17
 affects:
   - src/bitabu/queries.py
