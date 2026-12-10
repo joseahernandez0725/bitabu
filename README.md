@@ -96,6 +96,11 @@ relate query -d examples/demo-graph --read-only "MATCH (n) RETURN labels(n)[0] A
 bitabu --graph examples/demo-graph stale
 ```
 
+The saved store needs **Relate 1.6 or newer**, the version the installer gives today: Relate 1.5 refuses it with
+`unsupported snapshot version 9`. Check with `relate --version`; if it is older, run the installer again
+(`curl -sSfL https://relatedb.ai/install.sh | bash`; on Windows, as in [Install](#install)). `bitabu demo` builds its own
+graph, so it works with either version.
+
 Relate runs as a **directory** store, so hooks and several chats read the graph with `--read-only=live` while one
 process writes it ([why](#why-a-graph-and-why-relate)). In your own project the graph is `.bitabu/graph/`, and it is not
 committed: it is derived from the repository, so every machine rebuilds it with `bitabu build`, while the log it is
