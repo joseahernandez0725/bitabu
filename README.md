@@ -85,6 +85,23 @@ listed by how serious the later change is: `bitabu build` asks `git blame` which
 wrote, and whether later commits changed those lines or only other parts of the file (spacing and lines moved around
 do not count).
 
+## Where the data lives
+
+The demo's graph is saved in this repository, in [`examples/demo-graph/`](examples/demo-graph/): a Relate directory
+store with the 65 nodes and 297 relationships that `bitabu demo` builds. Open it without building anything, with
+Relate alone or with BitaBu, from the repository's root:
+
+```sh
+relate query -d examples/demo-graph --read-only "MATCH (n) RETURN labels(n)[0] AS label, count(*) AS n ORDER BY label"
+bitabu --graph examples/demo-graph stale
+```
+
+Relate runs as a **directory** store, so hooks and several chats read the graph with `--read-only=live` while one
+process writes it ([why](#why-a-graph-and-why-relate)). In your own project the graph is `.bitabu/graph/`, and it is not
+committed: it is derived from the repository, so every machine rebuilds it with `bitabu build`, while the log it is
+built from is committed in `.worklog/`. `python scripts/save_demo_graph.py` rewrites the saved copy, and a test checks
+that it holds the same graph as a fresh `bitabu demo` and answers the queries below.
+
 ## See it
 
 ![The demo's graph: project, two teams on two machines, three stages, the stale task in red with a lilac line to each of its two stages, and each stage's commits](docs/img/graph.png)

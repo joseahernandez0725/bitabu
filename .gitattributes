@@ -1,3 +1,5 @@
 # Same bytes on Linux and Windows: the log and every text file use LF.
 * text=auto eol=lf
 .bitacora/** text eol=lf
+# The saved Relate store is binary data: keep its bytes exactly as Relate wrote them.
+examples/demo-graph/** -text

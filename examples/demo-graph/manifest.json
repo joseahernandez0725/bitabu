@@ -1,0 +1,228 @@
+{
+  "format_version": 5,
+  "next_node_id": 65,
+  "next_rel_id": 297,
+  "checkpoint_lsn": 43,
+  "commit_ts": 44,
+  "node_parts": [
+    {
+      "path": "nodes/0-262144-3f9b2fe511fd23dbb48e20e900bb9d79.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 65,
+      "bytes": 6028
+    }
+  ],
+  "rel_parts": [
+    {
+      "path": "relationships/0-262144-56c6ed8406755159362ff6b246390789.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 297,
+      "bytes": 4430
+    }
+  ],
+  "bytes_per_node": 92.73846153846154,
+  "bytes_per_rel": 14.915824915824915,
+  "codec": "parquet",
+  "indexes": [
+    {
+      "name": "commit_sha",
+      "label": "Commit",
+      "property": "sha"
+    },
+    {
+      "name": "commit_subject",
+      "label": "Commit",
+      "property": "subject#FULLTEXT#commit_subject"
+    },
+    {
+      "name": "entry_id",
+      "label": "Entry",
+      "property": "id"
+    },
+    {
+      "name": "file_path",
+      "label": "File",
+      "property": "path"
+    },
+    {
+      "name": "machine_name",
+      "label": "Machine",
+      "property": "name"
+    },
+    {
+      "name": "person_email",
+      "label": "Person",
+      "property": "email"
+    },
+    {
+      "name": "requirement_key",
+      "label": "Requirement",
+      "property": "key"
+    },
+    {
+      "name": "spec_name",
+      "label": "Spec",
+      "property": "name"
+    },
+    {
+      "name": "task_key",
+      "label": "Task",
+      "property": "key"
+    }
+  ],
+  "constraints": [],
+  "theater": {
+    "databases": {
+      "neo4j": [
+        25,
+        false
+      ],
+      "system": [
+        25,
+        false
+      ],
+      "system_ontologies": [
+        25,
+        false
+      ]
+    },
+    "index_details": {
+      "commit_sha": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Commit"
+        ],
+        "properties": [
+          "sha"
+        ],
+        "with_properties": []
+      },
+      "commit_subject": {
+        "kind": "Fulltext",
+        "relationship": false,
+        "labels": [
+          "Commit"
+        ],
+        "properties": [
+          "subject"
+        ],
+        "with_properties": []
+      },
+      "entry_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Entry"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "file_path": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "File"
+        ],
+        "properties": [
+          "path"
+        ],
+        "with_properties": []
+      },
+      "machine_name": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Machine"
+        ],
+        "properties": [
+          "name"
+        ],
+        "with_properties": []
+      },
+      "person_email": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Person"
+        ],
+        "properties": [
+          "email"
+        ],
+        "with_properties": []
+      },
+      "requirement_key": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Requirement"
+        ],
+        "properties": [
+          "key"
+        ],
+        "with_properties": []
+      },
+      "spec_name": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Spec"
+        ],
+        "properties": [
+          "name"
+        ],
+        "with_properties": []
+      },
+      "task_key": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Task"
+        ],
+        "properties": [
+          "key"
+        ],
+        "with_properties": []
+      }
+    },
+    "index_options": {
+      "commit_sha": {},
+      "commit_subject": {
+        "indexConfig": {
+          "t": "map",
+          "v": {
+            "fulltext.analyzer": {
+              "t": "string",
+              "v": "standard-no-stop-words"
+            },
+            "fulltext.eventually_consistent": {
+              "t": "bool",
+              "v": false
+            }
+          }
+        }
+      },
+      "entry_id": {},
+      "file_path": {},
+      "machine_name": {},
+      "person_email": {},
+      "requirement_key": {},
+      "spec_name": {},
+      "task_key": {}
+    },
+    "graph_types": {},
+    "current_graph_type": {
+      "node_types": [],
+      "edge_types": [],
+      "constraints": [],
+      "drop_constraint_names": []
+    },
+    "derived_constraints": {}
+  },
+  "query_engine": "in-memory",
+  "write_engine": "local"
+}

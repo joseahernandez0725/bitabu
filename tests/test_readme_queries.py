@@ -69,6 +69,28 @@ class ReadmeQueryTests(unittest.TestCase):
         drawn = set(re.findall(r"\b[A-Z][a-z]+\b", " ".join(re.findall(r">([^<]+)</text>", svg))))
         self.assertLessEqual(labels, drawn)
 
+    def test_saved_graph_is_the_demo_graph(self):
+        """examples/demo-graph/ (written by scripts/save_demo_graph.py) opens read-only as it is in git, holds the
+        same nodes, relationships and properties as a fresh build of the demo, and answers the README's queries."""
+        saved_dir = README.parent / "examples" / "demo-graph"
+        before = {p: p.read_bytes() for p in saved_dir.rglob("*") if p.is_file()}
+        saved = Relate(saved_dir, read_only=True)
+        try:
+            for statement in ("MATCH (n) RETURN labels(n) AS l, properties(n) AS p",
+                              "MATCH (a)-[r]->(b) RETURN type(r) AS t, properties(r) AS p, "
+                              "properties(a) AS a, properties(b) AS b"):
+                with self.subTest(statement[:30]):
+                    rows = lambda db: sorted(json.dumps(r, sort_keys=True) for r in db.read(statement))
+                    self.assertEqual(rows(saved), rows(self.db),
+                                     "the demo changed: run python scripts/save_demo_graph.py")
+            for statement, _ in self.pairs:
+                self.assertEqual(sorted(json.dumps(normalized(r), sort_keys=True) for r in saved.read(statement)),
+                                 sorted(json.dumps(normalized(r), sort_keys=True) for r in self.db.read(statement)))
+        finally:
+            saved.close()
+        after = {p: p.read_bytes() for p in saved_dir.rglob("*") if p.is_file()}
+        self.assertEqual(after, before, "opening the saved graph read-only changed its files")
+
     def test_without_revisited_task_4_is_a_false_alarm(self):
         """The README's claim about query 1: dropping the REVISITED condition adds checkout/4."""
         first = self.pairs[0][0]
