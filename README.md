@@ -34,12 +34,17 @@ BitaBu keeps its own logbook from the first day, written on two machines (Window
 more than 20 stage documents. More than 110 tests run in CI on every push. It runs on your machine with Python, git and
 Relate.
 
-[Try it in 2 minutes](#try-it-in-2-minutes) · **Demo video (2 min):** [link]
+[Try it in 2 minutes](#try-it-in-2-minutes) · [Explore the view in your browser](https://joseahernandez0725.github.io/bitabu/) ·
+**Demo video (2 min):** [link]
 
 ## Try it in 2 minutes
 
-Needs Python 3.10+ and git. On macOS and Linux these lines install the rest; on Windows, install Relate as in
-[Install](#install) and skip the first two. `bitabu demo` creates a small invented repository (one made-up bakery,
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/joseahernandez0725/bitabu)
+
+Nothing to install: the Codespace sets up Relate, its `git-to-graph` extension and BitaBu when it is created (a few
+minutes the first time); then run the lines from `bitabu demo` on in its terminal. On your own machine, it needs
+Python 3.10+ and git. On macOS and Linux these lines install the rest; on Windows, install Relate as in
+[Install](#install) and skip the first three. `bitabu demo` creates a small invented repository (one made-up bakery,
 fixed dates, no network) and builds its graph:
 
 ```sh
@@ -85,6 +90,10 @@ Task 4 changed too, but the same commit revised the task's own lines in the spec
 bitabu graph --html       # writes .bitabu/graph.html: one file, opens with a double click, no network
 bitabu graph --serve      # the same view live on http://127.0.0.1:8770, refreshed every 5 s
 ```
+
+Published on every push to `main`, nothing to install: [the demo](https://joseahernandez0725.github.io/bitabu/demo.html)
+and [BitaBu itself](https://joseahernandez0725.github.io/bitabu/bitabu.html), with its stages and its real log. The
+view needs a browser with WebGL.
 
 Project, teams (amber; bright while they act), stages, tasks and each stage's commits, top to bottom; the stale task
 is red, and a task that sits in two stages has two lilac lines up. Click a stage or a team to open it, a task to see
