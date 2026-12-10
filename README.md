@@ -32,8 +32,8 @@ every person and every agent what is still true.
   one Cypher pattern: a path of relationships plus something missing
   ([Why a graph](#why-a-graph-and-why-relate)).
 
-BitaBu keeps its own logbook from the first day, written on two machines (Windows and Linux): more than 120 entries and
-more than 20 stage documents. More than 110 tests run in CI on every push. It runs on your machine with Python, git and
+BitaBu keeps its own logbook from the first day, written on two machines (Windows and Linux): more than 160 entries and
+more than 35 stage documents. More than 130 tests run in CI on every push. It runs on your machine with Python, git and
 Relate.
 
 [Try it in 2 minutes](#try-it-in-2-minutes) · [Explore the view in your browser](https://joseahernandez0725.github.io/bitabu/) ·
@@ -320,7 +320,7 @@ What the others did reaches you through git, with nothing else to host:
 - **A chat that starts** is told what came in since the last chat on that machine: the new commits, decisions,
   pitfalls, spec changes and hand-overs, the stages closed, and what waits for a person's approval.
 - **To hand work over** to someone else: `bitabu log propose handover "…" --affects <file>`.
-- **In the view,** each person and machine is a team (`Ana @ laptop-2`) with its stages and its last activity.
+- **In the view,** each person and machine is a team (`Sam Rivera @ sam-desktop`) with its stages and its last activity.
 
 The demo has two: Demo Author on `demo-laptop` hands the receipts over to Sam Rivera on `sam-desktop`, who runs a short
 stage of their own (STAGE_02B) while STAGE_02 stays open; `bitabu context src/receipts.py` names them both.
@@ -488,7 +488,7 @@ and MCP server.
 python -m unittest discover -s tests
 ```
 
-More than 110 tests; they build small invented repositories on the fly, and one of them runs the Cypher queries shown
+More than 130 tests; they build small invented repositories on the fly, and one of them runs the Cypher queries shown
 above from this README. No real project data is used.
 
 ## The name
