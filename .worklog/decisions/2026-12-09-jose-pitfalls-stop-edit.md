@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-09-jose-pitfalls-stop-edit
-status: proposed
+status: confirmed
 stage: STAGE_11
 affects:
   - src/bitabu/hooks.py
