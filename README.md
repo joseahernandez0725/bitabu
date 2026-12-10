@@ -37,7 +37,7 @@ more than 35 stage documents. More than 130 tests run in CI on every push. It ru
 Relate.
 
 [Try it in 2 minutes](#try-it-in-2-minutes) · [Explore the view in your browser](https://joseahernandez0725.github.io/bitabu/) ·
-**Demo video (2 min):** [link]
+**Demo video (2 min):** [BitaBu on YouTube](https://youtu.be/cm3wd_S-DqA)
 
 ## Try it in 2 minutes
 
