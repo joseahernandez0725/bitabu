@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-09-jose-since-last-sync-session
-status: proposed
+status: confirmed
 stage: STAGE_13
 affects:
   - src/bitabu/sync.py
