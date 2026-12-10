@@ -237,6 +237,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="serve the view on http://127.0.0.1:PORT (default 8770), refreshed every 5 s")
     sy = sub.add_parser("sync", help="what changed since the last chat on this machine (since_last_sync)")
     sy.add_argument("--peek", action="store_true", help="do not move the 'since' mark")
+    sy.add_argument("--session", default="", help="a chat's session id: its start summary again, plus what arrived since")
     hk = sub.add_parser("hook", help="run by the agent's environment (Claude Code, Gemini CLI or Codex hook protocol)")
     hk.add_argument("event", choices=hooks.HOOK_EVENTS)
     hk.add_argument("--agent", choices=hooks.AGENTS, default="claude-code")
@@ -333,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote {out} ({out.stat().st_size // 1024} KB): open it in a browser, no network needed")
             return 0
         if args.cmd == "sync":
-            print(sync.summary(repo, graph))
+            print(sync.summary(repo, graph, since=sync.chat_since(repo, args.session) if args.session else None))
             if not args.peek:
                 sync.mark(repo)
             return 0

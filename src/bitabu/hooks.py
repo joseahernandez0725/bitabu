@@ -122,7 +122,7 @@ def handle(event: str, payload: dict) -> dict | None:
         if from_plugin():
             lines.append("Without the MCP tools, the `bitabu` command does the same in the shell: bitabu claim "
                          f"<task> --session {session}, bitabu claims, bitabu verify --session {session}, "
-                         "bitabu context <file>.")
+                         f"bitabu context <file>, bitabu sync --peek --session {session}.")
         if others:
             lines.append(coord.format_board(coord.board(root), me=session))
         try:

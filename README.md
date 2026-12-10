@@ -288,7 +288,7 @@ Only the board stays on one machine: who holds which file right now.
 | `bitabu build` | Rebuilds the graph (official `git-to-graph` on Linux/macOS, built-in importer on Windows) |
 | `bitabu stale [--docs]` | Tasks or docs that stopped matching the code, with the commit that caused it |
 | `bitabu context <file>` | What to know before touching a file |
-| `bitabu sync` | What changed since the last chat on this machine |
+| `bitabu sync [--peek] [--session <id>]` | What changed since the last chat on this machine; with a session id, that chat's start summary plus what arrived since |
 | `bitabu spec show / propose / pending / apply / reject` | Read and change the wording of a requirement or task |
 | `bitabu log check / list / propose / pending / confirm` | The log (alias `bitacora`); `check` exits 1 on errors |
 | `bitabu stage open / status / close` | Stages and their documents |
@@ -357,11 +357,15 @@ claude plugin marketplace add joseahernandez0725/bitabu
 claude plugin install bitabu@bitabu               # every project; add --scope project to share it in one repository
 ```
 
+Without the `claude` command on your PATH (the desktop app alone), the same two lines work inside Claude Code as
+`/plugin marketplace add joseahernandez0725/bitabu` and `/plugin install bitabu@bitabu`.
+
 Installed for every project, it acts only in repositories that use BitaBu (a `.worklog/` or a `.bitabu/`; `bitabu
 build` makes one), and stays quiet where `bitabu hooks install` already put its hooks, so nothing runs twice. Tried on
 Linux on 2026-12-09 in a real Claude Code chat: start message, MCP tools, skills and the shell command, with nothing installed by
-hand. Its MCP server starts with `sh`, which Windows has only inside Git Bash: there, if the tools do not load, the
-`bitabu` command in Claude's shell does the same.
+hand. Its MCP server starts through git, which BitaBu needs anyway and which runs it with its own `sh`: Windows starts
+MCP servers outside Git Bash, where `sh` is not on the PATH. If the tools do not load, the `bitabu` command in Claude's
+shell does the same.
 
 ## Platforms
 
@@ -408,8 +412,8 @@ and MCP server.
 - Codex: run without a person (`codex exec`), it cancels every MCP call that needs an approval, so approve BitaBu's
   tools in Codex's settings for unattended runs. And since Codex keeps its chats in a background server, a chat leaves
   the board about a minute after you quit it.
-- Windows: no official `git-to-graph`, so BitaBu's importer builds the same graph; the plugin's MCP tools need `sh`
-  (Git Bash).
+- Windows: no official `git-to-graph`, so BitaBu's importer builds the same graph; the plugin's hooks run in Git Bash,
+  which Claude Code uses on Windows.
 - The official `git-to-graph` 0.14 needs glibc 2.39 (Ubuntu 24.04 or newer). On an older Linux, such as Debian 12,
   `bitabu build` says so and builds the same graph with BitaBu's importer.
 

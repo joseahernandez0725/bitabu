@@ -29,10 +29,16 @@ class PluginFiles(unittest.TestCase):
         from bitabu import __version__
         self.assertEqual(plugin["version"], __version__)
         server = plugin["mcpServers"]["bitabu"]
-        self.assertEqual(server["args"], ["${CLAUDE_PLUGIN_ROOT}/bin/bitabu", "--repo", "${CLAUDE_PROJECT_DIR}", "mcp"])
+        # through git, which BitaBu needs anyway: Windows starts MCP servers outside Git Bash, where `sh` is not on
+        # PATH, but git runs a `!` alias with its own sh (found testing the plugin on Windows)
+        self.assertEqual(server["command"], "git")
+        self.assertEqual(server["args"], ["-c", "alias.bitabu-plugin=!sh", "bitabu-plugin",
+                                          "${CLAUDE_PLUGIN_ROOT}/bin/bitabu", "--repo", "${CLAUDE_PROJECT_DIR}", "mcp"])
         market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
         self.assertEqual([(p["name"], p["source"]) for p in market["plugins"]], [("bitabu", "./")])
-        self.assertFalse((ROOT / ".mcp.json").exists())     # a root .mcp.json is also this repository's own config
+        # a committed root .mcp.json would also be this repository's own config (a local, ignored one is a person's)
+        tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files", ".mcp.json"], capture_output=True, text=True)
+        self.assertEqual(tracked.stdout.strip(), "")
         for skill in ("board", "take", "verify", "stale"):
             text = (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
             self.assertTrue(text.startswith(f"---\nname: {skill}\ndescription: "), skill)
@@ -90,6 +96,21 @@ class Launcher(unittest.TestCase):
                              text=True, env=env)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("session-start", out.stdout)
+
+    def test_mcp_server_starts_through_git(self):
+        """The plugin's MCP command, as plugin.json spells it, answers initialize (git exists wherever BitaBu runs)."""
+        import json as _json
+        server = _json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["mcpServers"]["bitabu"]
+        env = {k: v for k, v in os.environ.items() if k != "BITABU_PLUGIN"}
+        env["PATH"] = os.pathsep.join([str(Path(sys.executable).parent), env.get("PATH", "")])
+        args = [a.replace("${CLAUDE_PLUGIN_ROOT}", str(ROOT)).replace("${CLAUDE_PROJECT_DIR}", str(ROOT))
+                for a in server["args"]]
+        request = _json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                               "params": {"protocolVersion": "2025-06-18"}}) + "\n"
+        out = subprocess.run([server["command"], *args], input=request, capture_output=True, text=True, env=env,
+                             timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(_json.loads(out.stdout.splitlines()[0])["result"]["serverInfo"]["name"], "bitabu")
 
     def test_no_python_never_breaks_a_hook(self):
         with tempfile.TemporaryDirectory() as empty:                       # a PATH with no Python on it

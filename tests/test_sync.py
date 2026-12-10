@@ -114,6 +114,19 @@ class SyncTests(unittest.TestCase):
             main(["--repo", str(self.repo), "sync"])
         self.assertIn("- no new commits", sync.summary(self.repo))
 
+    def test_cli_sync_with_the_session_id(self):
+        import io
+        from contextlib import redirect_stdout
+        from bitabu.cli import main
+        self.commit("A = 2\n", "earlier work")
+        sync.mark(self.repo)
+        self.commit("A = 3\n", "work before the chat")
+        self.start("s1")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            main(["--repo", str(self.repo), "sync", "--peek", "--session", "s1"])   # without MCP, from the shell
+        self.assertIn("work before the chat", out.getvalue())
+
     def test_chats_older_than_a_day_are_forgotten(self):
         import json
         self.start("old")

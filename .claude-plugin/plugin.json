@@ -12,8 +12,8 @@
   "keywords": ["spec", "worklog", "coordination", "parallel-chats", "hooks", "mcp", "relate"],
   "mcpServers": {
     "bitabu": {
-      "command": "sh",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/bin/bitabu", "--repo", "${CLAUDE_PROJECT_DIR}", "mcp"]
+      "command": "git",
+      "args": ["-c", "alias.bitabu-plugin=!sh", "bitabu-plugin", "${CLAUDE_PLUGIN_ROOT}/bin/bitabu", "--repo", "${CLAUDE_PROJECT_DIR}", "mcp"]
     }
   }
 }
