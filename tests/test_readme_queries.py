@@ -57,6 +57,18 @@ class ReadmeQueryTests(unittest.TestCase):
         shown = re.search(r"What `bitabu stale` answers there.*?```text\n(.*?)\n```", text, re.S).group(1)
         self.assertEqual(queries.format_stale_tasks(queries.stale_tasks(self.db)), shown)
 
+    def test_schema_diagram_matches_the_graph(self):
+        """docs/img/schema.svg draws every relationship type and label the demo's graph has, and nothing else
+        (RENAMED_TO and Change exist in the schema but not in the demo, which renames nothing)."""
+        svg = (README.parent / "docs" / "img" / "schema.svg").read_text(encoding="utf-8")
+        edge_labels = " ".join(re.findall(r'font-size="12"[^>]*>([^<]+)</text>', svg))
+        words = set(re.findall(r"\b[A-Z][A-Z_]{2,}\b", edge_labels))
+        types = {r["t"] for r in self.db.read("MATCH ()-[r]->() RETURN DISTINCT type(r) AS t")}
+        self.assertEqual(words, types | {"RENAMED_TO"})
+        labels = {lab for r in self.db.read("MATCH (n) RETURN DISTINCT labels(n) AS l") for lab in r["l"]}
+        drawn = set(re.findall(r"\b[A-Z][a-z]+\b", " ".join(re.findall(r">([^<]+)</text>", svg))))
+        self.assertLessEqual(labels, drawn)
+
     def test_without_revisited_task_4_is_a_false_alarm(self):
         """The README's claim about query 1: dropping the REVISITED condition adds checkout/4."""
         first = self.pairs[0][0]

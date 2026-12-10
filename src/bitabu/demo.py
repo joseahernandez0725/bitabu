@@ -7,7 +7,9 @@ so the result is the same on every machine:
 - docs/payments.md and the checkout design spec are stale: they describe files that changed after them;
 - task 4 (refunds) changed too, but that commit also revised the task's own lines
   (REVISITED), so it is not stale;
-- the log has two confirmed decisions, one confirmed pitfall, a closed stage and an open one.
+- the log has two confirmed decisions, two confirmed pitfalls, a hand-over, two closed stages and an open one;
+- two people on two machines: Demo Author (demo-laptop) hands receipts over to Sam Rivera (sam-desktop), who
+  runs a short stage of their own, STAGE_02B, while STAGE_02 stays open.
 """
 from __future__ import annotations
 
@@ -20,6 +22,9 @@ from pathlib import Path
 MARKER = ".bitabu-demo"
 AUTHOR = ("Demo Author", "demo@example.invalid")
 MACHINE = "demo-laptop"
+# a second invented person on another machine, last in the history: a hand-over to them, a short stage of theirs
+SECOND = ("Sam Rivera", "sam@example.invalid")
+SECOND_MACHINE = "sam-desktop"
 
 REQUIREMENTS = """\
 # Requirements Document
@@ -107,8 +112,8 @@ CODE = {
 
 
 def entry(type_: str, folder: str, topic: str, status: str, stage: str, affects: list[str], body: str,
-          date: str, supersedes: str = "") -> tuple[str, str]:
-    entry_id = f"{date}-{MACHINE}-{topic}"
+          date: str, supersedes: str = "", machine: str = MACHINE) -> tuple[str, str]:
+    entry_id = f"{date}-{machine}-{topic}"
     lines = ["---", f"type: {type_}", f"id: {entry_id}", f"status: {status}", f"stage: {stage}", "affects:"]
     lines += [f"  - {a}" for a in affects]
     lines += [f"supersedes: {supersedes}", "---", body, ""]
@@ -129,15 +134,31 @@ Cart totals and card payments, with amounts in cents.
 - `2026-11-02-demo-laptop-amounts-in-cents` — Amounts are stored in integer cents.
 """
 
+STAGE_02B_DOC = """# STAGE_02B — Receipt layout
+
+Closed 2026-11-11 · machine `sam-desktop`.
+
+## What was done
+
+Sam Rivera took the hand-over and laid out amounts on receipts as whole cents, with `format_cents()` in
+`src/receipts.py`. Task 3 stays open: the receipt does not list the items yet.
+
+## Pitfalls
+
+- Receipts show amounts with format_cents(); never divide cents by 100 as floats.
+"""
+
 
 class DemoError(RuntimeError):
     pass
 
 
-def _git(repo: Path, *args: str, date: str | None = None) -> str:
+def _git(repo: Path, *args: str, date: str | None = None, author: tuple[str, str] = AUTHOR) -> str:
     env = {**os.environ}
     if date:
         env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = date
+    env["GIT_AUTHOR_NAME"] = env["GIT_COMMITTER_NAME"] = author[0]
+    env["GIT_AUTHOR_EMAIL"] = env["GIT_COMMITTER_EMAIL"] = author[1]
     run = subprocess.run(["git", "-c", f"user.name={AUTHOR[0]}", "-c", f"user.email={AUTHOR[1]}",
                           "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", "-C", str(repo), *args],
                          capture_output=True, text=True, encoding="utf-8", env=env)
@@ -167,9 +188,9 @@ def _write(repo: Path, rel: str, text: str) -> None:
         fh.write(text)
 
 
-def _commit(repo: Path, message: str, day: int) -> None:
+def _commit(repo: Path, message: str, day: int, author: tuple[str, str] = AUTHOR) -> None:
     _git(repo, "add", "-A")
-    _git(repo, "commit", "-q", "-m", message, date=f"2026-11-{day:02d}T10:00:00+00:00")
+    _git(repo, "commit", "-q", "-m", message, date=f"2026-11-{day:02d}T10:00:00+00:00", author=author)
 
 
 def create(target: Path, force: bool = False) -> Path:
@@ -254,6 +275,30 @@ def create(target: Path, force: bool = False) -> Path:
     _write(target, "src/receipts.py", currency + CODE["src/receipts.py"])
     _write(target, "src/report.py", currency + CODE["src/report.py"])
     _commit(target, "receipts and report: one currency for both", 8)
+
+    # 8. a second person on another machine: a hand-over to them, then a short stage of their own on their machine,
+    # opened and closed, so STAGE_02 stays the one open stage. Last in the history, so no commit id above changes.
+    _write(target, *entry("handover", "handovers", "receipts-to-sam", "confirmed", "STAGE_02",
+                          ["src/receipts.py", "src/report.py"],
+                          "Hand-over to Sam Rivera (sam-desktop): receipts (checkout/3) are next. Receipts and the "
+                          "daily report share CURRENCY, so change them together.", "2026-11-09"))
+    _commit(target, "hand-over: receipts to Sam", 9)
+    sam = {"machine": SECOND_MACHINE}
+    _write(target, *entry("stage", "stages", "stage-02b-receipt-layout", "open", "STAGE_02B", [],
+                          "STAGE_02B opened on 2026-11-10: Receipt layout", "2026-11-10", **sam))
+    _write(target, *entry("pitfall", "pitfalls", "receipts-format-cents", "confirmed", "STAGE_02B",
+                          ["src/receipts.py"],
+                          "Receipts show amounts with format_cents(); never divide cents by 100 as floats.",
+                          "2026-11-10", **sam))
+    _write(target, "src/receipts.py", currency + CODE["src/receipts.py"]
+           + "\n\ndef format_cents(cents):\n    return f\"{cents // 100}.{cents % 100:02d}\"\n")
+    _commit(target, "receipts: amounts as whole cents in the layout", 10, author=SECOND)
+    _write(target, "docs/stages/STAGE_02B-receipt-layout.md", STAGE_02B_DOC)
+    _write(target, *entry("stage", "stages", "stage-02b-closed", "closed", "STAGE_02B",
+                          ["docs/stages/STAGE_02B-receipt-layout.md"],
+                          "STAGE_02B closed on 2026-11-11.\nSnapshot: docs/stages/STAGE_02B-receipt-layout.md",
+                          "2026-11-11", **sam))
+    _commit(target, "close stage 02B", 11, author=SECOND)
     return target
 
 

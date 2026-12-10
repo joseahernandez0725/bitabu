@@ -45,7 +45,7 @@ Nothing to install: the Codespace sets up Relate, its `git-to-graph` extension a
 minutes the first time); then run the lines from `bitabu demo` on in its terminal. On your own machine, it needs
 Python 3.10+ and git. On macOS and Linux these lines install the rest; on Windows, install Relate as in
 [Install](#install) and skip the first three. `bitabu demo` creates a small invented repository (one made-up bakery,
-fixed dates, no network) and builds its graph:
+two invented people on two machines, fixed dates, no network) and builds its graph:
 
 ```sh
 curl -sSfL https://relatedb.ai/install.sh | bash      # Relate (Windows: see Install)
@@ -82,7 +82,7 @@ Task 4 changed too, but the same commit revised the task's own lines in the spec
 
 ## See it
 
-![The demo's graph: project, team, two stages, the stale task in red with a lilac line to each of its two stages, and each stage's commits](docs/img/graph.png)
+![The demo's graph: project, two teams on two machines, three stages, the stale task in red with a lilac line to each of its two stages, and each stage's commits](docs/img/graph.png)
 
 *The view is a tree; every panel is a multi-hop graph query, and the chats come live from the board.*
 
@@ -172,6 +172,8 @@ RETURN c.subject AS left_stale_by, s.stage AS stage, p.name + ' @ ' + m.name AS 
 A stage is the log entry that opened it. `bitabu build` writes which commits belong to it (`IN_STAGE`, from the commit
 that opened it to the one that closed it), which tasks it revisited or left stale, and the machine in its id; the view
 reads its stages, teams and commits from these relations.
+
+![BitaBu's graph schema: Relate's git-to-graph writes Person, Commit and File with AUTHORED, TOUCHED and CO_CHANGED; BitaBu adds Spec, Requirement, Task, Doc, the log's entries, stages and machines, joined to them by the file path](docs/img/schema.svg)
 
 **What Relate provides and what BitaBu adds.** Relate is the embedded graph database (one process, Cypher, an MCP
 server that BitaBu talks to), and its official `git-to-graph` extension writes the git half: `Commit`, `File`,
@@ -305,6 +307,9 @@ What the others did reaches you through git, with nothing else to host:
   pitfalls, spec changes and hand-overs, the stages closed, and what waits for a person's approval.
 - **To hand work over** to someone else: `bitabu log propose handover "…" --affects <file>`.
 - **In the view,** each person and machine is a team (`Ana @ laptop-2`) with its stages and its last activity.
+
+The demo has two: Demo Author on `demo-laptop` hands the receipts over to Sam Rivera on `sam-desktop`, who runs a short
+stage of their own (STAGE_02B) while STAGE_02 stays open; `bitabu context src/receipts.py` names them both.
 
 Only the board stays on one machine: who holds which file right now.
 

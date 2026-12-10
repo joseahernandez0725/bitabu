@@ -165,6 +165,11 @@ def collect(repo: Path, graph: Path, now: float | None = None) -> dict:
                   for e in log_rows if e["type"] == kind]
            for kind in ("decision", "pitfall", "handover")}
 
+    # an author seen without a machine ("Sam @ ?") is the same team as that author with a known machine
+    known = {t["name"]: t["key"] for t in teams.values() if not t["key"].endswith(" @ ?")}
+    for s in stage_rows:
+        s["others"] = sorted({known.get(k[:-4], k) if k.endswith(" @ ?") else k for k in s["others"]} - {s["owner"]})
+
     team_rows = []
     for t in teams.values():
         if t["key"].endswith(" @ ?") and any(o["name"] == t["name"] and not o["key"].endswith(" @ ?")

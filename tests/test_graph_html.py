@@ -56,9 +56,16 @@ class GraphHtmlTests(unittest.TestCase):
         self.assertEqual(commits["44f52d8"]["effects"], [{"task": "checkout/4", "effect": "revisited"}])
 
     def test_teams_and_owners(self):
-        self.assertEqual([t["key"] for t in self.data["teams"]], ["Demo Author @ demo-laptop"])
-        self.assertTrue(all(s["owner"] == "Demo Author @ demo-laptop" for s in self.data["stages"]))
-        self.assertEqual(self.data["teams"][0]["last"], "2026-11-08T10:00:00+00:00")   # UTC, the last demo commit
+        """Two people on two machines: the second took a hand-over and ran a short stage of their own."""
+        self.assertEqual([t["key"] for t in self.data["teams"]], ["Demo Author @ demo-laptop", "Sam Rivera @ sam-desktop"])
+        stages = {s["name"]: s for s in self.data["stages"]}
+        self.assertEqual({n: s["owner"] for n, s in stages.items()},
+                         {"STAGE_01": "Demo Author @ demo-laptop", "STAGE_02": "Demo Author @ demo-laptop",
+                          "STAGE_02B": "Sam Rivera @ sam-desktop"})
+        self.assertEqual(stages["STAGE_02"]["others"], ["Sam Rivera @ sam-desktop"])   # committed while it was open
+        self.assertEqual([t["last"] for t in self.data["teams"]],                          # UTC, from their commits
+                         ["2026-11-09T10:00:00+00:00", "2026-11-11T10:00:00+00:00"])
+        self.assertEqual(self.data["log"]["handover"][0]["id"], "2026-11-09-demo-laptop-receipts-to-sam")
 
     def test_the_view_is_read_only(self):
         script = self.html.split('<script id="bitabu-data"', 1)[1]
@@ -83,15 +90,16 @@ class GraphHtmlTests(unittest.TestCase):
         for r in rows:
             by_graph.setdefault(r["stage"], []).append(r["sha"][:7])
         self.assertEqual(by_graph, {s["name"]: [c["sha"] for c in s["commits"]] for s in self.data["stages"]})
-        self.assertEqual(owners, [{"stage": s, "machine": "demo-laptop", "author": "Demo Author"}
-                                  for s in ("STAGE_01", "STAGE_02")])
+        self.assertEqual(owners, [{"stage": "STAGE_01", "machine": "demo-laptop", "author": "Demo Author"},
+                                  {"stage": "STAGE_02", "machine": "demo-laptop", "author": "Demo Author"},
+                                  {"stage": "STAGE_02B", "machine": "sam-desktop", "author": "Sam Rivera"}])
         self.assertEqual(tasks, [{"task": "checkout/2", "effect": "stale"}, {"task": "checkout/4", "effect": "revisited"}])
         self.assertEqual([(r["sha"][:7], r["task"]) for r in stale], [("4575df5", "checkout/2")])
 
     def test_collect_needs_no_html(self):
         data = view_data.collect(self.repo, default_graph(self.repo))
         self.assertEqual(data["project"], "bitabu-demo")
-        self.assertEqual({k: len(v) for k, v in data["log"].items()}, {"decision": 2, "pitfall": 1, "handover": 0})
+        self.assertEqual({k: len(v) for k, v in data["log"].items()}, {"decision": 2, "pitfall": 2, "handover": 1})
 
 
 class ServeTests(unittest.TestCase):

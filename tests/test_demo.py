@@ -55,11 +55,17 @@ class DemoTests(unittest.TestCase):
                       "[2026-11-02-demo-laptop-never-round-before-tax, written by Demo Author]", text)
         self.assertIn("Who knows it (most commits on it):\n- Demo Author: 3 commits, latest 2026-11-06", text)
 
+    def test_two_people_know_receipts(self):
+        text = queries.format_context(queries.context_for(self.db, "bitabu-demo", "src/receipts.py"))
+        self.assertIn("Who knows it (most commits on it):\n- Demo Author: 2 commits, latest 2026-11-08\n"
+                      "- Sam Rivera: 1 commit, latest 2026-11-10", text)
+        self.assertIn("[2026-11-10-sam-desktop-receipts-format-cents, written by Sam Rivera]", text)
+
     def test_log_is_clean_with_one_open_stage(self):
         wl, issues = worklog.check(self.repo)
         self.assertEqual([str(i) for i in issues if i.level != "note"], [])
-        self.assertEqual(len(wl.entries), 6)
-        self.assertEqual(wl.closed_stages(), {"STAGE_01"})
+        self.assertEqual(len(wl.entries), 10)
+        self.assertEqual(wl.closed_stages(), {"STAGE_01", "STAGE_02B"})   # STAGE_02B: the second person's
 
     def test_same_history_on_every_machine(self):
         """Fixed dates and author: the commit ids printed in the README are the same everywhere."""
