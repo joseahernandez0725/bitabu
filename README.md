@@ -410,6 +410,8 @@ and MCP server.
   the board about a minute after you quit it.
 - Windows: no official `git-to-graph`, so BitaBu's importer builds the same graph; the plugin's MCP tools need `sh`
   (Git Bash).
+- The official `git-to-graph` 0.14 needs glibc 2.39 (Ubuntu 24.04 or newer). On an older Linux, such as Debian 12,
+  `bitabu build` says so and builds the same graph with BitaBu's importer.
 
 ## What we got wrong
 

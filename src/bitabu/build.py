@@ -50,7 +50,19 @@ def build(repo: Path, graph: Path | None = None, importer: str = "auto") -> dict
     use_official = importer == "official" or (importer == "auto" and official_available())
     history = gitimport.read_history(repo)
     if use_official:
-        result |= run_official(repo, graph)
+        try:
+            result |= run_official(repo, graph)
+        except RuntimeError as exc:
+            if importer == "official":
+                raise
+            # installed but unable to run here, e.g. git-to-graph 0.14 needs glibc 2.39 and Debian 12 has 2.36 (found
+            # in a Codespace): BitaBu's importer writes the same schema, so the build goes on and says why
+            sys.stderr.write(f"bitabu: the official git-to-graph failed, so BitaBu's importer built the graph "
+                             f"(same schema): {exc}\n")
+            result["official_failed"] = str(exc)
+            use_official = False
+            if graph.exists():
+                shutil.rmtree(graph)
     with Relate(graph) as db:
         if not use_official:
             result["importer"] = "built-in (git-to-graph schema)"

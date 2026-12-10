@@ -187,6 +187,32 @@ class BuildTests(GraphCase):
                                  "changed_by": "also send on Tuesday"}])
 
 
+class OfficialFallbackTests(unittest.TestCase):
+    """The official git-to-graph is installed but cannot run (git-to-graph 0.14 needs glibc 2.39; a Debian 12
+    Codespace has 2.36): in auto mode BitaBu's importer builds the same graph and says why."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = make_repo(Path(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_auto_falls_back_to_the_builtin_importer(self):
+        from unittest import mock
+        from bitabu import build as build_module
+        broken = mock.patch.object(build_module, "run_official",
+                                   side_effect=RuntimeError("relate run git-to-graph failed (1): GLIBC_2.39 not found"))
+        with mock.patch.object(build_module, "official_available", return_value=True), broken:
+            result = build(self.repo, Path(self.tmp.name) / "g", importer="auto")
+            self.assertEqual(result["importer"], "built-in (git-to-graph schema)")
+            self.assertIn("GLIBC_2.39", result["official_failed"])
+            with Relate(Path(self.tmp.name) / "g", read_only=True) as db:
+                self.assertEqual(db.read("MATCH (c:Commit) RETURN count(c) AS n")[0]["n"], 3)
+            with self.assertRaises(RuntimeError):                       # asked for by name: the error stands
+                build(self.repo, Path(self.tmp.name) / "g2", importer="official")
+
+
 class QueryTests(GraphCase):
     """Named questions and the MCP server, on the same invented repo."""
 
