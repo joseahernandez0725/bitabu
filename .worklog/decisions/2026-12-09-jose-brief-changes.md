@@ -1,7 +1,7 @@
 ---
 type: decision
 id: 2026-12-09-jose-brief-changes
-status: proposed
+status: confirmed
 stage: STAGE_12
 affects:
   - src/bitabu/brief.py
