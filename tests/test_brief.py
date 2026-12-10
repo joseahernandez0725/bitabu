@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
+import unittest
+from pathlib import Path
 
 from bitabu import brief, coord, hooks, writer
 from test_build import GraphCase, git, write
@@ -107,3 +110,57 @@ class BriefTests(GraphCase):
         self.assertTrue(ok)
         self.assertIn("no verification command", text)
         self.assertEqual(coord.board(self.repo).sessions, [])               # nothing put on the board
+
+
+class CoupledTests(unittest.TestCase):
+    """Files that usually change with a task's files, in its brief and on the board (a warning, never a stop)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from bitabu.build import build
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.repo = Path(cls.tmp.name) / "co-repo"
+        cls.repo.mkdir()
+        git(cls.repo, "init", "-q", "-b", "main")
+        write(cls.repo, "specs/shop/requirements.md", "# Requirements\n\n### Requirement 1: Shop\n\n"
+                                                      "#### Acceptance Criteria\n\n1. THE shop SHALL sell.\n")
+        write(cls.repo, "specs/shop/tasks.md", "# Tasks\n\n- [ ] 1. Sell in `src/a.py`\n  - _Requirements: 1.1_\n")
+        for name in ("a", "b", "c", "d"):
+            write(cls.repo, f"src/{name}.py", f"{name.upper()} = 1\n")
+        git(cls.repo, "add", "-A")
+        git(cls.repo, "commit", "-qm", "skeleton")                                  # a, b, c, d together once
+        for name, value in (("a", 2), ("b", 2)):
+            write(cls.repo, f"src/{name}.py", f"{name.upper()} = {value}\n")
+        git(cls.repo, "add", "-A")
+        git(cls.repo, "commit", "-qm", "a and b again")                             # a and b: 2 together
+        for i in range(50):                                                         # more than 50 files: not counted
+            write(cls.repo, f"gen/f{i}.py", "X = 1\n")
+        write(cls.repo, "src/a.py", "A = 3\n")
+        write(cls.repo, "src/c.py", "C = 3\n")
+        git(cls.repo, "add", "-A")
+        git(cls.repo, "commit", "-qm", "big generated change")
+        cls.graph = Path(cls.tmp.name) / "graph"
+        build(cls.repo, cls.graph, importer="builtin")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def tearDown(self):
+        coord.store_path(self.repo).unlink(missing_ok=True)
+
+    def test_brief_lists_files_that_change_together(self):
+        b = brief.make(self.repo, self.graph, "shop/1")
+        self.assertEqual(b.routes, ["src/a.py"])
+        self.assertEqual(b.coupled, [("src/b.py", 2)])                               # c and d: once, or in the big one
+        self.assertIn("  changes with: src/b.py (2 commits together)", brief.format_brief(b))
+
+    def test_another_chat_holding_one_is_said_never_stopped(self):
+        coord.claim(self.repo, B, "other work", ["src/b.py"])
+        text = brief.take(self.repo, self.graph, A, "shop/1", [])
+        self.assertIn("changes with: src/b.py (2 commits together), held by chat bbbb2222", text)
+        self.assertIn("(other work)", text)
+        board = coord.format_board(coord.board(self.repo))
+        self.assertIn("shop/1 changes with src/b.py (2 commits together), held by chat bbbb2222", board)
+        payload = {"session_id": A, "cwd": str(self.repo), "tool_input": {"file_path": str(self.repo / "src/a.py")}}
+        self.assertIsNone(hooks.handle("pre-edit", payload))                        # a warning, never a stop

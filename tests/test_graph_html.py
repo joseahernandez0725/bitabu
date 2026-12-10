@@ -58,7 +58,7 @@ class GraphHtmlTests(unittest.TestCase):
     def test_teams_and_owners(self):
         self.assertEqual([t["key"] for t in self.data["teams"]], ["Demo Author @ demo-laptop"])
         self.assertTrue(all(s["owner"] == "Demo Author @ demo-laptop" for s in self.data["stages"]))
-        self.assertEqual(self.data["teams"][0]["last"], "2026-11-07T10:00:00+00:00")   # UTC
+        self.assertEqual(self.data["teams"][0]["last"], "2026-11-08T10:00:00+00:00")   # UTC, the last demo commit
 
     def test_the_view_is_read_only(self):
         script = self.html.split('<script id="bitabu-data"', 1)[1]

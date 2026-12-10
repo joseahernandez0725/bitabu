@@ -26,6 +26,16 @@ class DemoTests(unittest.TestCase):
         cls.db.close()
         cls.tmp.cleanup()
 
+    def test_receipts_and_report_change_together(self):
+        # the two open tasks foresee each other's file (improvement 3); added last, so README commit ids stay
+        rows = self.db.read("MATCH (a:File)-[r:CO_CHANGED]-(b:File) WHERE r.count >= 2 AND a.path < b.path "
+                            "AND a.path ENDS WITH '.py' AND b.path ENDS WITH '.py' "
+                            "RETURN a.path AS a, b.path AS b, r.count AS n")
+        self.assertEqual(rows, [{"a": "bitabu-demo/src/receipts.py", "b": "bitabu-demo/src/report.py", "n": 2}])
+        ids = subprocess.run(["git", "-C", str(self.repo), "log", "--format=%h"], capture_output=True, text=True).stdout
+        self.assertIn("4575df5", ids.split())
+        self.assertIn("7859db0", ids.split())
+
     def test_task_2_is_stale_and_task_4_was_revisited(self):
         rows = queries.stale_tasks(self.db)
         self.assertEqual([r["task"] for r in rows], ["checkout/2"])

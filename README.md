@@ -212,8 +212,10 @@ it goes through when the agent makes it again.
 
 **Taking a task.** A chat that claims a spec task by its key gets a brief, derived and never written by hand: its
 routes (the files the task names and the files that implemented it), when it is done (the requirements it covers and
-the verification command) and what to read first (the pitfalls and decisions on those files). Editing a file outside
-what the chat took is stopped once too, so it asks you whether the file belongs to the task.
+the verification command) and what to read first (the pitfalls and decisions on those files). The brief also lists the
+files that usually change together with the task's files, from the commit history, and says which chat holds any of
+them. Editing a file outside what the chat took is stopped once too, so it asks you whether the file belongs to the
+task.
 
 ```text
 checkout/2 — Card payments in `src/payments.py` [done] (specs/checkout/tasks.md)
@@ -224,6 +226,12 @@ checkout/2 — Card payments in `src/payments.py` [done] (specs/checkout/tasks.m
     (no verification command: add one to .bitabu-verify, or "verify: `…`" in the task's lines)
   read first:
     - Never round before tax: add tax to the subtotal, then round once. [pitfall]
+```
+
+In the demo, while one chat holds `checkout/5`, the brief of `checkout/3` foresees the clash (a warning, never a stop):
+
+```text
+  changes with: src/report.py (2 commits together), held by chat 8518ac55 on laptop (checkout/5)
 ```
 
 **Verifying.** `bitabu verify` runs the task's verification command (`` verify: `…` `` in its lines in `tasks.md`, or

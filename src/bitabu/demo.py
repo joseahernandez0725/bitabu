@@ -247,6 +247,13 @@ def create(target: Path, force: bool = False) -> Path:
     _write(target, f"{spec}/tasks.md", tasks(t1="x", t2="x", t4="x",
                                              t4note=" A refund carries a reason (added 7 Nov)."))
     _commit(target, "refunds carry a reason; task 4 updated", 7)
+
+    # 7. receipts and the daily report change together a second time (the skeleton was the first): the brief of
+    # either open task foresees the other file. Last in the history, so no commit id above changes.
+    currency = "CURRENCY = 'USD'  # receipts and the daily report show the same currency\n\n\n"
+    _write(target, "src/receipts.py", currency + CODE["src/receipts.py"])
+    _write(target, "src/report.py", currency + CODE["src/report.py"])
+    _commit(target, "receipts and report: one currency for both", 8)
     return target
 
 

@@ -129,13 +129,17 @@ def end(repo: Path, session: str) -> list[dict]:
 
 
 # --------------------------------------------------------------------------- claims
-def claim(repo: Path, session: str, task: str, files: list[str], title: str = "") -> list[dict]:
+def claim(repo: Path, session: str, task: str, files: list[str], title: str = "",
+          coupled: list[tuple[str, int]] | None = None) -> list[dict]:
     """Take files for a task (a spec task key, with its title, or a few words). Returns the conflicts with other
-    live chats (the claim is made anyway)."""
+    live chats (the claim is made anyway). `coupled`: files that usually change with the task's, kept with the
+    chat so the board can compare them without opening the graph."""
     files = [normalize_path(f) for f in files if normalize_path(f)]
     with locked(repo) as data:
         now = _now()
         s = data["sessions"].setdefault(session, {"started": now, "machine": machine_name()})
+        if coupled is not None:
+            s.setdefault("coupled", {})[task] = [[normalize_path(f), n] for f, n in coupled]
         if s.get("ended"):                   # a session that left the board comes back as a new one
             s["started"] = now
         s["seen"], s["ended"] = now, None
@@ -240,7 +244,7 @@ def board(repo: Path) -> Board:
         if alive(data, sid, now):
             sessions.append({"session": sid, "who": label(data, sid), "cwd": s.get("cwd", ""),
                              "since": s.get("started", now), "seen": s.get("seen", now),
-                             "verified": s.get("verified")})
+                             "verified": s.get("verified"), "coupled": s.get("coupled") or {}})
     claims = [dict(c, who=label(data, c["session"])) for c in data["claims"] if alive(data, c["session"], now)]
     return Board(sorted(sessions, key=lambda s: s["since"]), sorted(claims, key=lambda c: (c["session"], c["file"])))
 
@@ -272,6 +276,13 @@ def format_board(b: Board, me: str = "") -> str:
             out.append(f"  {name}: {', '.join(files[:6])}" + (f" (+{len(files) - 6})" if len(files) > 6 else ""))
         if not held:
             out.append("  holds no files")
+        for task, pairs in s.get("coupled", {}).items():
+            if task not in tasks:
+                continue                                    # a task it no longer holds
+            for f, n in pairs:
+                for c in b.claims:
+                    if c["file"] == f and c["session"] != s["session"]:
+                        out.append(f"  {task} changes with {f} ({n} commits together), held by {c['who']}")
         if s.get("verified"):
             v = s["verified"]
             out.append(f"  last verify: {'passed' if v['ok'] else 'FAILED'} {ago(v['at'])}")

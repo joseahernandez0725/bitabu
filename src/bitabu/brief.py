@@ -41,6 +41,14 @@ RETURN DISTINCT e.id AS id, e.type AS type, e.status AS status, e.text AS text
 ORDER BY CASE e.type WHEN 'pitfall' THEN 0 ELSE 1 END, e.id
 """
 
+# Files that usually change with the task's files: the rule of context_for's "changes with" (twice or more, no
+# Markdown or text), from the commit history git-to-graph counted (commits of more than 50 files do not count).
+COUPLED = """
+MATCH (f:File)-[r:CO_CHANGED]-(o:File) WHERE f.path IN $paths AND NOT o.path IN $paths AND r.count >= 2
+  AND NOT (o.path ENDS WITH '.md' OR o.path ENDS WITH '.mdx' OR o.path ENDS WITH '.txt')
+RETURN o.path AS file, max(r.count) AS times ORDER BY times DESC, file LIMIT $limit
+"""
+
 DOCS = """
 MATCH (d:Doc)-[:MENTIONS]->(f:File) WHERE f.path IN $paths
   AND NOT (d.kind = 'spec' AND d.path ENDS WITH '/tasks.md') AND NOT d.kind IN ['worklog', 'stage']
@@ -64,6 +72,7 @@ class Brief:
     read_first: list[dict] = field(default_factory=list)
     verify: str = ""
     verify_from: str = ""
+    coupled: list[tuple[str, int]] = field(default_factory=list)       # (file, commits together)
 
 
 def repo_verify(repo: Path) -> str:
@@ -92,25 +101,43 @@ def make(repo: Path, graph: Path, key: str) -> Brief:
     named = [writer.normalize_path(p) for p in BACKTICKED_PATH.findall(VERIFY_MARK.sub("", it.block))]
     routes = list(dict.fromkeys(p for p in named if "/" in p or (repo / p).is_file()))
     read_first: list[dict] = []
+    coupled: list[tuple[str, int]] = []
     if graph.exists():
         try:
             with Relate(graph, read_only=True) as db:
                 stored = db.read(ROUTES, key=key)
                 paths = [p for p in (stored[0]["paths"] if stored else []) if p]
                 routes = list(dict.fromkeys(routes + [queries.rel(p) for p in paths]))
-                read_first = db.read(ENTRIES, paths=[queries.stored(repo.name, p) for p in routes])
+                in_graph = [queries.stored(repo.name, p) for p in routes]
+                read_first = db.read(ENTRIES, paths=in_graph)
+                coupled = [(queries.rel(r["file"]), r["times"]) for r in db.read(COUPLED, paths=in_graph, limit=8)]
         except RelateError:
             pass                       # the brief still has what tasks.md says
     own = VERIFY_MARK.search(it.block)
     verify, source = (own.group(1).strip(), "the task") if own else (repo_verify(repo), VERIFY_FILE)
     return Brief(key, it.text.strip(), done, it.path, it.block, routes, reqs, read_first,
-                 verify, source if verify else "")
+                 verify, source if verify else "", coupled)
 
 
-def format_brief(b: Brief, conflicts: list[dict] | None = None) -> str:
+def format_coupled(coupled: list[tuple[str, int]], held: dict[str, list[dict]] | None = None) -> str:
+    """`src/report.py (2 commits together), held by chat B (checkout/5)`: files that usually change with a task's."""
+    from .coord import EDIT_LEASE
+    parts = []
+    for f, n in coupled:
+        text = f"{f} ({n} commits together)"
+        for c in (held or {}).get(f, []):
+            task = "editing it" if c["task"] == EDIT_LEASE else c["task"]
+            text += f", held by {c['who']} ({task})"
+        parts.append(text)
+    return "; ".join(parts)
+
+
+def format_brief(b: Brief, conflicts: list[dict] | None = None, held: dict[str, list[dict]] | None = None) -> str:
     out = [f"{b.key} — {b.title} [{'done' if b.done else 'open'}] ({b.tasks_file})",
-           f"  routes:     {', '.join(b.routes) if b.routes else '(the task names no file; claim the files you edit)'}",
-           "  done when:"]
+           f"  routes:     {', '.join(b.routes) if b.routes else '(the task names no file; claim the files you edit)'}"]
+    if b.coupled:
+        out.append(f"  changes with: {format_coupled(b.coupled, held)}")
+    out.append("  done when:")
     out += [f"    {k}: {queries._short(t, 160)}" for k, t in b.requirements]
     if not b.done:
         out.append(f"    and the task is ticked in {b.tasks_file} (its own lines are part of the task)")
@@ -150,8 +177,9 @@ def take(repo: Path, graph: Path, session: str, task: str, files: list[str]) -> 
     take_files = list(dict.fromkeys(b.routes + [writer.normalize_path(f) for f in files]))
     if not take_files:
         raise writer.LogError(f"{task} names no file in {b.tasks_file}: give the files it will touch")
-    conflicts = coord.claim(repo, session, b.key, take_files, b.title)
-    return f"{session} takes {b.key} and holds {', '.join(take_files)}\n" + format_brief(b, conflicts)
+    conflicts = coord.claim(repo, session, b.key, take_files, b.title, coupled=b.coupled)
+    held = {f: coord.holders(repo, f, session) for f, _ in b.coupled}     # a warning, never a stop
+    return f"{session} takes {b.key} and holds {', '.join(take_files)}\n" + format_brief(b, conflicts, held)
 
 
 # --------------------------------------------------------------------------- verify
