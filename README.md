@@ -327,6 +327,21 @@ In the demo, while one chat holds `checkout/5`, the brief of `checkout/3` forese
   changes with: src/report.py (2 commits together), held by chat 8518ac55 on laptop (checkout/5)
 ```
 
+**Choosing a task.** `bitabu free` (over MCP, `free_tasks`) lists the open tasks of the spec with what each one would
+run into right now: a chat that already took it, a chat that holds one of its files, or a chat that holds a file that
+usually changes with them. The board stays a small file: `free_tasks` passes the live claims to its Cypher query as a
+parameter, so one query answers with the history in the graph and the chats working at this moment. In the demo,
+while that chat holds `checkout/5`:
+
+```text
+- checkout/3 — Receipts in `src/receipts.py`: in the way
+  its files: src/receipts.py
+  src/report.py, which usually changes with its files, is held by chat 8518ac55 on laptop (checkout/5)
+
+- checkout/5 — Daily report in `src/report.py`: taken by chat 8518ac55 on laptop
+  its files: src/report.py
+```
+
 **Verifying.** `bitabu verify` runs the task's verification command (`` verify: `…` `` in its lines in `tasks.md`, or
 the first line of `.bitabu-verify`, committed), then adds what only the graph knows about the files the chat changed:
 docs that mention them and were not updated, a done task whose own lines were not revised, and log errors. It reports
@@ -362,6 +377,7 @@ Only the board stays on one machine: who holds which file right now.
 | `bitabu log check / list / propose / pending / confirm` | The log (alias `bitacora`); `check` exits 1 on errors |
 | `bitabu stage open / status / close` | Stages and their documents |
 | `bitabu claim / release / claims` | The board of parallel chats; `claim <spec>/<n>` takes a task with its brief |
+| `bitabu free [--session <id>]` | The open tasks of the spec, with what each would run into right now |
 | `bitabu verify [task]` | The task's verification command, stale docs and task lines for the changed files, the log |
 | `bitabu hooks install [--agent claude-code\|gemini\|codex]`, `bitabu hook <event>` | The hooks for Claude Code, Gemini CLI or Codex |
 | `bitabu graph --html [file]` | The project as a 3D, 2.5D or 2D view in one offline HTML file (read-only) |
@@ -380,6 +396,7 @@ Only the board stays on one machine: who holds which file right now.
 | `spec_item`, `propose_spec_change` | Read a requirement or task; propose new wording (a person applies it) |
 | `propose_decision`, `propose_pitfall` | Record a decision or pitfall (a person confirms it) |
 | `claim`, `release`, `claims` | Take a spec task (with its brief) or files; see who holds what |
+| `free_tasks` | Before taking a task: the open tasks, with what each would run into right now |
 | `verify` | Check the work before saying it is done |
 
 For Claude Code: `claude mcp add bitabu -- bitabu mcp`. If `bitabu` lives in a virtual environment, active or not when

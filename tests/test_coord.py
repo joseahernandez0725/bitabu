@@ -106,6 +106,20 @@ class CoordTests(unittest.TestCase):
         self.assertEqual(board.count("quiet for"), 1)                      # B holds nothing: not pointed out
         self.assertEqual(coord.holders(self.repo, "src/job.py", B)[0]["session"], A)   # still held until 30 min
 
+    def test_live_claims_leave_out_silent_ended_and_own_chats(self):
+        coord.claim(self.repo, A, "weekly job", ["src/job.py"])
+        coord.claim(self.repo, B, "other work", ["src/other.py"])
+        coord.claim(self.repo, "cccc3333-silent", "old work", ["src/old.py"])
+        coord.claim(self.repo, "dddd4444-gone", "done work", ["src/done.py"])
+        coord.end(self.repo, "dddd4444-gone")
+        path = coord.store_path(self.repo)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["sessions"]["cccc3333-silent"]["seen"] -= coord.STALE_AFTER + 60
+        path.write_text(json.dumps(data), encoding="utf-8")
+        live = coord.live_claims(self.repo, exclude=B)
+        self.assertEqual([(c["file"], c["task"]) for c in live], [("src/job.py", "weekly job")])
+        self.assertEqual(live[0]["who"], coord.label(coord.load(self.repo), A))      # the board's own name for it
+
     def test_parallel_hooks_lose_nothing(self):
         files = [f"src/f{i}.py" for i in range(20)]
         threads = [threading.Thread(target=coord.claim, args=(self.repo, f"s{i}", "t", [f]))

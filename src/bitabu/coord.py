@@ -184,6 +184,14 @@ def holders(repo: Path, file: str, session: str = "") -> list[dict]:
             if c["file"] == file and c["session"] != session and alive(data, c["session"], now)]
 
 
+def live_claims(repo: Path, exclude: str = "") -> list[dict]:
+    """Every live claim by other chats, as {file, task, who}: holders() for all files, the board as a query parameter."""
+    data = load(repo)
+    now = _now()
+    return [{"file": c["file"], "task": c["task"], "who": label(data, c["session"])} for c in data["claims"]
+            if c["session"] != exclude and alive(data, c["session"], now)]
+
+
 def mine(repo: Path, session: str) -> list[dict]:
     """This chat's claims, oldest first."""
     return [c for c in load(repo)["claims"] if c["session"] == session]

@@ -114,6 +114,24 @@ WHERE r.count >= 2
 RETURN o.path AS file, r.count AS times ORDER BY times DESC, file LIMIT $limit
 """
 
+# The open tasks of the spec and what each would run into now. The board stays a file: its live claims come in as
+# $claims ({file, task, who}, paths in the graph's form) and are compared with each task's routes (the brief's rule) and
+# the files that usually change with them (the brief's "changes with" rule), in the same query.
+FREE_TASKS = """
+MATCH (t:Task) WHERE NOT t.done AND NOT EXISTS { MATCH (t)<-[:SUBTASK_OF]-(:Task) }
+OPTIONAL MATCH (t)-[:MENTIONS]->(m:File)
+OPTIONAL MATCH (t)-[i:IMPLEMENTED_IN]->(f:File) WHERE i.via_mention OR i.shared <= 3
+WITH t, collect(DISTINCT m.path) + collect(DISTINCT f.path) AS own
+OPTIONAL MATCH (x:File)-[r:CO_CHANGED]-(o:File)
+  WHERE x.path IN own AND NOT o.path IN own AND r.count >= 2
+    AND NOT (o.path ENDS WITH '.md' OR o.path ENDS WITH '.mdx' OR o.path ENDS WITH '.txt')
+WITH t, own, collect(DISTINCT o.path) AS near
+RETURN t.key AS task, t.title AS title, own AS files,
+       [c IN $claims WHERE c.task = t.key] AS taken,
+       [c IN $claims WHERE c.file IN own AND c.task <> t.key] AS held,
+       [c IN $claims WHERE c.file IN near AND c.task <> t.key] AS held_near
+"""
+
 
 def stale_tasks(db: Relate, strict: bool = True) -> list[dict]:
     return db.read(STALE_TASKS, strict=strict)
@@ -144,6 +162,19 @@ def context_for(db: Relate, prefix: str, path: str, limit: int = 8, max_shared: 
         "changes_with": db.read(CONTEXT_COUPLED, path=p, limit=5),
         "people": db.read(CONTEXT_PEOPLE, path=p, limit=3),
     }
+
+
+def free_tasks(db: Relate, prefix: str, claims: list[dict]) -> list[dict]:
+    """The open tasks with what each would run into now, those with nothing in the way first. `claims` is the board's
+    live claims ({file, task, who}, repo-relative paths); the answer is repo-relative too."""
+    claims = [dict(c, file=stored(prefix, c["file"])) for c in claims]
+    rows = db.read(FREE_TASKS, claims=claims)
+    for r in rows:
+        r["files"] = sorted(rel(p) for p in r["files"])
+        for k in ("taken", "held", "held_near"):
+            r[k] = sorted((dict(c, file=rel(c["file"])) for c in r[k]), key=lambda c: (c["file"], c["who"]))
+    blocked = lambda r: len(r["taken"]) + len(r["held"]) + len(r["held_near"])
+    return sorted(rows, key=lambda r: (blocked(r), not r["files"], _natural(r["task"])))
 
 
 def by_cause(rows: list[dict]) -> list[dict]:
@@ -319,4 +350,30 @@ def format_context(ctx: dict, req_text: int = 4, req_chars: int = 260) -> str:
     if ctx.get("people"):
         out.append("\nWho knows it (most commits on it):")
         out += [f"- {p['name']}: {_n(p['commits'], 'commit')}, latest {p['last'][:10]}" for p in ctx["people"]]
+    return "\n".join(out)
+
+
+def format_free_tasks(rows: list[dict], limit: int = 20) -> str:
+    if not rows:
+        return "The spec has no open task."
+    free = [r for r in rows if r["files"] and not (r["taken"] or r["held"] or r["held_near"])]
+    out = [f"{_n(len(rows), 'open task')}, {len(free)} with nothing in the way. {NOTE}",
+           "Chats on this machine only; which files change together is from the last bitabu build."]
+    for r in rows[:limit]:
+        if r["taken"]:
+            state = "taken by " + ", ".join(dict.fromkeys(c["who"] for c in r["taken"]))
+        elif r["held"] or r["held_near"]:
+            state = "in the way"
+        elif not r["files"]:
+            state = "no files to compare (it names none)"
+        else:
+            state = "free"
+        out.append(f"\n- {r['task']} — {_short(r['title'], 80)}: {state}")
+        if r["files"]:
+            out.append(f"  its files: {', '.join(r['files'][:FILES_SHOWN])}")
+        out += [f"  {c['file']} is held by {c['who']} ({c['task']})" for c in r["held"]]
+        out += [f"  {c['file']}, which usually changes with its files, is held by {c['who']} ({c['task']})"
+                for c in r["held_near"]]
+    if len(rows) > limit:
+        out.append(f"\n… and {len(rows) - limit} more.")
     return "\n".join(out)

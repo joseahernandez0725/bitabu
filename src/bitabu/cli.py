@@ -227,6 +227,10 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument("files", nargs="*")
     rl.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""))
     sub.add_parser("claims", help="active chats in this repository and what each one holds")
+    fr = sub.add_parser("free", help="the open tasks of the spec, with what each would run into right now")
+    fr.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""),
+                    help="this chat's session, so its own claims do not count")
+    fr.add_argument("--json", action="store_true")
     me = sub.add_parser("measure", help="dated token measurement: today's reading vs context_for, per file")
     me.add_argument("files", nargs="*", help="repo paths (default: the most changed code files)")
     me.add_argument("--limit", type=int, default=5)
@@ -356,6 +360,10 @@ def main(argv: list[str] | None = None) -> int:
                     rows = queries.stale_tasks(db, strict=not args.loose)
                     text = queries.format_stale_tasks(rows, args.limit)
                 print(json.dumps(rows, indent=2, ensure_ascii=False) if args.json else text)
+            elif args.cmd == "free":
+                session = args.session or f"cli-{writer.machine_name()}"
+                rows = queries.free_tasks(db, repo.name, coord.live_claims(repo, exclude=session))
+                print(json.dumps(rows, indent=2, ensure_ascii=False) if args.json else queries.format_free_tasks(rows))
             elif args.cmd == "context":
                 ctx = queries.context_for(db, repo.name, args.path)
                 print(json.dumps(ctx, indent=2, ensure_ascii=False) if args.json else queries.format_context(ctx))

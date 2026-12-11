@@ -104,8 +104,20 @@ TOOLS = [
     {
         "name": "claims",
         "description": ("Which chats are working in this repository on this machine, since when, and which "
-                        "files each holds and for what task. Call it to see what is free before starting."),
+                        "files each holds and for what task. Call it to see who holds what; to choose a task, "
+                        "call free_tasks."),
         "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "free_tasks",
+        "description": ("Before taking a task: the open tasks of the spec, each with what it would run into right now: "
+                        "a chat that already took it, a chat holding one of its files, or a chat holding a file that "
+                        "usually changes with them (from the commit history). Tasks with nothing in the way come "
+                        "first. Only chats on this machine; the history is from the last build."),
+        "inputSchema": {"type": "object", "properties": {
+            "session": {"type": "string",
+                        "description": "This chat's session id (given at session start), so its own claims do not "
+                                       "count."}}},
     },
     {
         "name": "spec_item",
@@ -202,6 +214,9 @@ class Server:
                 return queries.format_stale_tasks(rows, int(args.get("limit", 20)))
             if name == "stale_docs":
                 return queries.format_stale_docs(queries.stale_docs(db), int(args.get("limit", 15)))
+            if name == "free_tasks":
+                claims = coord.live_claims(self.repo, exclude=args.get("session") or self.session)
+                return queries.format_free_tasks(queries.free_tasks(db, self.repo.name, claims))
         raise KeyError(name)
 
     def handle(self, msg: dict) -> dict | None:
