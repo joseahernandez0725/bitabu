@@ -5,7 +5,10 @@ text is really wrong is for the agent to read and the person to approve.
 """
 from __future__ import annotations
 
+import re
+
 from .relate_client import Relate
+from .writer import STOP
 
 # A done task whose implementing file changed after the task was ticked, and nobody revisited
 # the task's own lines in tasks.md at that commit or later (editing other tasks does not count).
@@ -164,6 +167,47 @@ def context_for(db: Relate, prefix: str, path: str, limit: int = 8, max_shared: 
     }
 
 
+# The log by its words, in the full-text index that `bitabu build` makes (worklog.index_worklog). The index cannot
+# filter inside SEARCH, so the type is filtered after; replaced entries come too, marked: that a decision changed is
+# part of the answer.
+SEARCH_LOG = """
+MATCH (e:Entry)
+SEARCH e IN (FULLTEXT INDEX entry_text FOR $words LIMIT $fetch) SCORE AS score
+OPTIONAL MATCH (n:Entry)-[:SUPERSEDES]->(e)
+RETURN e.id AS id, e.type AS type, e.status AS status, e.title AS title, e.date AS date,
+       e.current AS current, n.id AS superseded_by, score
+ORDER BY score DESC, date DESC
+"""
+
+
+def search_words(text: str, limit: int = 8) -> list[str]:
+    """The words to search for: lower case, three letters or more, no stop words and no signs (the full-text query
+    rejects `+`, `-` and `!`). The index does not join plurals, so each word brings its singular or plural too."""
+    words: list[str] = []
+    for w in re.findall(r"\w{3,}", (text or "").lower()):
+        if w in STOP or w in words or w.isdigit():
+            continue
+        words.append(w)
+    words = words[:limit]
+    variants = [w[:-1] if w.endswith("s") and len(w) > 3 else w + "s" for w in words]
+    return list(dict.fromkeys(words + variants))
+
+
+def search_log(db: Relate, text: str, type_: str = "", limit: int = 10) -> list[dict]:
+    words = search_words(text)
+    if not words:
+        return []
+    rows = db.read(SEARCH_LOG, words=" ".join(words), fetch=limit * 5)
+    seen, out = set(), []
+    for r in rows:                       # one row per entry, even when two newer entries replace it
+        if r["id"] in seen or (type_ and r["type"] != type_):
+            continue
+        seen.add(r["id"])
+        out.append(r)
+    # "was it already decided?": decisions, pitfalls and hand-overs before stages and spec changes, best first in each
+    return sorted(out, key=lambda r: r["type"] in ("stage", "change"))[:limit]
+
+
 def free_tasks(db: Relate, prefix: str, claims: list[dict]) -> list[dict]:
     """The open tasks with what each would run into now, those with nothing in the way first. `claims` is the board's
     live claims ({file, task, who}, repo-relative paths); the answer is repo-relative too."""
@@ -189,7 +233,6 @@ def by_cause(rows: list[dict]) -> list[dict]:
 
 
 def _natural(key: str):
-    import re
     return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", key)]
 
 
@@ -376,4 +419,19 @@ def format_free_tasks(rows: list[dict], limit: int = 20) -> str:
                 for c in r["held_near"]]
     if len(rows) > limit:
         out.append(f"\n… and {len(rows) - limit} more.")
+    return "\n".join(out)
+
+
+def format_search(rows: list[dict], words: list[str]) -> str:
+    asked = " ".join(words[:len(words) // 2 or 1]) if words else ""
+    if not rows:
+        return f'No log entry matches "{asked}". If the log changed, run `bitabu build`.'
+    out = [f'{_n(len(rows), "log entry", "log entries")} {"matches" if len(rows) == 1 else "match"} "{asked}", '
+           "best first (from the last bitabu build):"]
+    for r in rows:
+        state = r["status"] + ("" if r["current"] else ", not in force")
+        line = f"- [{r['type']}, {state}] {_short(r['title'], 90)} ({r['id']})"
+        if r["superseded_by"]:
+            line += f", superseded by {r['superseded_by']}"
+        out.append(line)
     return "\n".join(out)

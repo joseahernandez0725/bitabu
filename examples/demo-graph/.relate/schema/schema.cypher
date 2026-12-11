@@ -1,6 +1,7 @@
 CREATE RANGE INDEX `commit_sha` FOR (n:`Commit`) ON (n.`sha`);
 CREATE FULLTEXT INDEX `commit_subject` FOR (n:`Commit`) ON EACH [n.`subject`] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard-no-stop-words',`fulltext.eventually_consistent`: false}};
 CREATE RANGE INDEX `entry_id` FOR (n:`Entry`) ON (n.`id`);
+CREATE FULLTEXT INDEX `entry_text` FOR (n:`Entry`) ON EACH [n.`title`, n.`text`] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard-no-stop-words',`fulltext.eventually_consistent`: false}};
 CREATE RANGE INDEX `file_path` FOR (n:`File`) ON (n.`path`);
 CREATE RANGE INDEX `machine_name` FOR (n:`Machine`) ON (n.`name`);
 CREATE RANGE INDEX `person_email` FOR (n:`Person`) ON (n.`email`);

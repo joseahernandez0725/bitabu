@@ -197,6 +197,11 @@ def main(argv: list[str] | None = None) -> int:
     lc = lsub.add_parser("confirm", help="approve proposed entries (a person's step)")
     lc.add_argument("ids", nargs="+", help="full ids or their unique topic")
     lsub.add_parser("pending", help="entries waiting for approval")
+    ls = lsub.add_parser("search", help="find log entries by their words, best match first (from the last build)")
+    ls.add_argument("words")
+    ls.add_argument("--type", default="", choices=("", "decision", "pitfall", "handover", "stage", "change"))
+    ls.add_argument("--limit", type=int, default=10)
+    ls.add_argument("--json", action="store_true")
     sp = sub.add_parser("spec", help="change what a spec says: propose, then a person applies or rejects")
     spsub = sp.add_subparsers(dest="spec_cmd", required=True)
     for name, helptext in (("show", "the exact current text of a requirement or task"),
@@ -288,6 +293,15 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "build":
             print(json.dumps(build(repo, graph, args.importer), indent=2, ensure_ascii=False))
+            return 0
+        if args.cmd in ("log", "bitacora") and args.log_cmd == "search":
+            if not graph.exists():
+                print(f"no graph at {graph}; run `bitabu build` first", file=sys.stderr)
+                return 2
+            with Relate(graph, read_only=True) as db:
+                rows = queries.search_log(db, args.words, args.type, args.limit)
+            print(json.dumps(rows, indent=2, ensure_ascii=False) if args.json
+                  else queries.format_search(rows, queries.search_words(args.words)))
             return 0
         if args.cmd in ("log", "bitacora"):
             return log_command(repo, args)

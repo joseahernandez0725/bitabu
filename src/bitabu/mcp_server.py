@@ -154,6 +154,18 @@ TOOLS = [
                         "description": "Repo-relative paths where it applies."}},
             "required": ["text", "affects"]},
     },
+    {
+        "name": "search_log",
+        "description": ("Search the project's log by words: decisions, pitfalls, hand-overs, stages and spec changes, "
+                        "best match first, each with its state and whether a newer entry replaced it. Call it before "
+                        "settling something, to see whether it was already decided or tried, even when no file is "
+                        "involved."),
+        "inputSchema": {"type": "object", "properties": {
+            "words": {"type": "string", "description": "What to look for, in a few words."},
+            "type": {"type": "string", "enum": ["decision", "pitfall", "handover", "stage", "change"]},
+            "limit": {"type": "integer"}},
+            "required": ["words"]},
+    },
 ]
 
 
@@ -214,6 +226,10 @@ class Server:
                 return queries.format_stale_tasks(rows, int(args.get("limit", 20)))
             if name == "stale_docs":
                 return queries.format_stale_docs(queries.stale_docs(db), int(args.get("limit", 15)))
+            if name == "search_log":
+                rows = queries.search_log(db, args.get("words", ""), args.get("type", "") or "",
+                                          int(args.get("limit", 10)))
+                return queries.format_search(rows, queries.search_words(args.get("words", "")))
             if name == "free_tasks":
                 claims = coord.live_claims(self.repo, exclude=args.get("session") or self.session)
                 return queries.format_free_tasks(queries.free_tasks(db, self.repo.name, claims))

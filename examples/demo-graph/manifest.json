@@ -2,11 +2,11 @@
   "format_version": 9,
   "next_node_id": 65,
   "next_rel_id": 297,
-  "checkpoint_lsn": 43,
-  "commit_ts": 44,
+  "checkpoint_lsn": 44,
+  "commit_ts": 45,
   "node_parts": [
     {
-      "path": "nodes/0-262144-74148a2d2cc549bf31618542e892cd34.parquet",
+      "path": "nodes/0-262144-bce498ecb2ebf8e4a7c8e1103edf11a2.parquet",
       "id_lo": 0,
       "id_hi": 262144,
       "rows": 65,
@@ -15,7 +15,7 @@
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-4bef7ec2fdd62386341aa028d7895c5e.parquet",
+      "path": "relationships/0-262144-0839e054dea6e497ca04147d614d2721.parquet",
       "id_lo": 0,
       "id_hi": 262144,
       "rows": 297,
@@ -40,6 +40,11 @@
       "name": "entry_id",
       "label": "Entry",
       "property": "id"
+    },
+    {
+      "name": "entry_text",
+      "label": "Entry",
+      "property": "title,text#FULLTEXT#entry_text"
     },
     {
       "name": "file_path",
@@ -119,6 +124,18 @@
         ],
         "properties": [
           "id"
+        ],
+        "with_properties": []
+      },
+      "entry_text": {
+        "kind": "Fulltext",
+        "relationship": false,
+        "labels": [
+          "Entry"
+        ],
+        "properties": [
+          "title",
+          "text"
         ],
         "with_properties": []
       },
@@ -207,6 +224,21 @@
         }
       },
       "entry_id": {},
+      "entry_text": {
+        "indexConfig": {
+          "t": "map",
+          "v": {
+            "fulltext.analyzer": {
+              "t": "string",
+              "v": "standard-no-stop-words"
+            },
+            "fulltext.eventually_consistent": {
+              "t": "bool",
+              "v": false
+            }
+          }
+        }
+      },
       "file_path": {},
       "machine_name": {},
       "person_email": {},

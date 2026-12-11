@@ -267,6 +267,8 @@ def index_worklog(db, repo: Path, wl: Worklog) -> int:
                   "MERGE (n)-[:SUPERSEDES]->(o)",
                   [{"new": e.id, "old": e.supersedes} for e in wl.entries.values()
                    if e.supersedes in wl.entries])
+    # the log searched by its words (bitabu log search, search_log): a Relate full-text index, no embeddings
+    db.write("CREATE FULLTEXT INDEX entry_text IF NOT EXISTS FOR (e:Entry) ON EACH [e.title, e.text]")
     return total
 
 

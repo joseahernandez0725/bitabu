@@ -279,6 +279,17 @@ bitabu stage close        # 1st run drafts the stage document from the log and g
 `bitacora` is an alias of `log`. This repository is documented with its own log from the first day: see
 [`.worklog/`](.worklog/README.md) and [`docs/stages/`](docs/stages/).
 
+**Was it already decided?** `bitabu log search "<words>"` (over MCP, `search_log`) finds the decisions, pitfalls and
+hand-overs that match, best first, each with its state, and marks the ones a newer entry replaced. A decision about an
+idea, with no file, is found too. The log is in a Relate full-text index, searched with Cypher's `SEARCH`; the index
+does not join plurals, so each word is also searched in its singular or plural. In the demo:
+
+```text
+2 log entries match "refund", best first (from the last bitabu build):
+- [decision, confirmed] Refunds go back to the original payment, never to cash. (2026-11-05-demo-laptop-refunds-original-payment)
+- [stage, open] STAGE_02 opened on 2026-11-04: Refunds and receipts (2026-11-04-demo-laptop-stage-02-refunds-receipts)
+```
+
 ### Coordinate: parallel chats that see each other
 
 Several chats can work in the same repository on one machine, ideally one git worktree each. BitaBu keeps a board of
@@ -374,7 +385,7 @@ Only the board stays on one machine: who holds which file right now.
 | `bitabu context <file>` | What to know before touching a file, and who knows it |
 | `bitabu sync [--peek] [--session <id>]` | What changed since the last chat on this machine; with a session id, that chat's start summary plus what arrived since |
 | `bitabu spec show / propose / pending / apply / reject` | Read and change the wording of a requirement or task |
-| `bitabu log check / list / propose / pending / confirm` | The log (alias `bitacora`); `check` exits 1 on errors |
+| `bitabu log check / list / search / propose / pending / confirm` | The log (alias `bitacora`); `check` exits 1 on errors; `search` finds entries by their words |
 | `bitabu stage open / status / close` | Stages and their documents |
 | `bitabu claim / release / claims` | The board of parallel chats; `claim <spec>/<n>` takes a task with its brief |
 | `bitabu free [--session <id>]` | The open tasks of the spec, with what each would run into right now |
@@ -395,6 +406,7 @@ Only the board stays on one machine: who holds which file right now.
 | `stale_tasks`, `stale_docs` | What stopped being true, with its commit |
 | `spec_item`, `propose_spec_change` | Read a requirement or task; propose new wording (a person applies it) |
 | `propose_decision`, `propose_pitfall` | Record a decision or pitfall (a person confirms it) |
+| `search_log` | Before deciding: what the log already says, found by its words |
 | `claim`, `release`, `claims` | Take a spec task (with its brief) or files; see who holds what |
 | `free_tasks` | Before taking a task: the open tasks, with what each would run into right now |
 | `verify` | Check the work before saying it is done |

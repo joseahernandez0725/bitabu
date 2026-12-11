@@ -254,7 +254,7 @@ class QueryTests(GraphCase):
         self.assertEqual({t["name"] for t in listed["result"]["tools"]},
                          {"context_for", "stale_tasks", "stale_docs", "propose_decision", "propose_pitfall",
                           "spec_item", "propose_spec_change", "claim", "release", "claims", "since_last_sync",
-                          "verify", "free_tasks"})
+                          "verify", "free_tasks", "search_log"})
         reply = server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                "params": {"name": "stale_tasks", "arguments": {}}})
         self.assertIn("also send on Tuesday", reply["result"]["content"][0]["text"])
