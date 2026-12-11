@@ -173,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--loose", action="store_true", help="tasks: also files only mentioned, not in the completion commit")
     s.add_argument("--limit", type=int, default=20)
     s.add_argument("--json", action="store_true")
+    s.add_argument("--rerun", action="store_true",
+                   help="tasks: run again each stale task's own verification command (exits 1 if one fails)")
     c = sub.add_parser("context", help="what to know before touching a file")
     c.add_argument("path")
     c.add_argument("--json", action="store_true")
@@ -375,6 +377,13 @@ def main(argv: list[str] | None = None) -> int:
         if not graph.exists():
             print(f"no graph at {graph}; run `bitabu build` first", file=sys.stderr)
             return 2
+        if args.cmd == "stale" and args.rerun:
+            if args.docs:
+                print("refused: --rerun is for tasks only (a doc has no command)", file=sys.stderr)
+                return 2
+            text, ok = brief.format_reverify(brief.reverify_stale(repo, graph, args.limit))
+            print(text)
+            return 0 if ok else 1
         with Relate(graph, read_only=True) as db:
             if args.cmd == "stale":
                 if args.docs:

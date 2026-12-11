@@ -88,7 +88,8 @@ class RoutesTests(unittest.TestCase):
                                         for t in because])
 
     def test_before_leaves_out_tasks_done_later(self):
-        noon_after_task_1 = (datetime.datetime.fromisoformat(self.between) + datetime.timedelta(hours=12)).isoformat()
+        done_1 = datetime.datetime.fromisoformat(self.between.replace("Z", "+00:00"))     # 3.10 has no "Z"
+        noon_after_task_1 = (done_1 + datetime.timedelta(hours=12)).isoformat()
         with Relate(self.graph, read_only=True) as db:
             words = queries.search_words("receipts totals", 10)
             self.assertEqual([f for f, _ in brief.similar_files(db, words, before=noon_after_task_1)],

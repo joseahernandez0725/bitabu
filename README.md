@@ -263,6 +263,10 @@ follow, but never on its own: an agent proposes new wording (`propose_spec_chang
 commit, and you decide with `bitabu spec apply <id>` (it edits only that wording, and only if it is still there
 exactly) or `bitabu spec reject <id>`.
 
+**Does it still hold?** `bitabu stale --rerun` runs again the verification command of each stale task that has one of
+its own (`` verify: `…` `` in its lines) and says whether it still passes. A task whose command passes needs its wording
+read again; one whose command fails needs its code looked at. Commands run only when you ask.
+
 ### Record: a log of every stage
 
 What cannot be derived from the code — decisions and why, pitfalls, hand-overs, stages — lives in `.worklog/`, one
@@ -397,7 +401,7 @@ Only the board stays on one machine: who holds which file right now.
 |---|---|
 | `bitabu demo [folder]` | Creates the invented sample repository and builds its graph |
 | `bitabu build` | Rebuilds the graph (official `git-to-graph` on Linux/macOS, built-in importer on Windows) |
-| `bitabu stale [--docs]` | Tasks or docs that stopped matching the code, with the commit that caused it |
+| `bitabu stale [--docs] [--rerun]` | Tasks or docs that stopped matching the code, with the commit that caused it; `--rerun` runs each stale task's own verification command again |
 | `bitabu context <file>` | What to know before touching a file, and who knows it |
 | `bitabu sync [--peek] [--session <id>]` | What changed since the last chat on this machine; with a session id, that chat's start summary plus what arrived since |
 | `bitabu spec show / propose / pending / apply / reject` | Read and change the wording of a requirement or task |
@@ -421,7 +425,7 @@ Only the board stays on one machine: who holds which file right now.
 |---|---|
 | `since_last_sync` | What changed since the last chat on this machine; with a session id, that chat's start summary plus what arrived since |
 | `context_for` | Before editing a file: what applies to it, and who knows it |
-| `stale_tasks`, `stale_docs` | What stopped being true, with its commit |
+| `stale_tasks`, `stale_docs` | What stopped being true, with its commit; `stale_tasks` can re-run their checks |
 | `spec_item`, `propose_spec_change` | Read a requirement or task; propose new wording (a person applies it) |
 | `propose_decision`, `propose_pitfall` | Record a decision or pitfall (a person confirms it) |
 | `search_log` | Before deciding: what the log already says, found by its words |

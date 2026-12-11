@@ -348,6 +348,47 @@ def passed(checks: list[Check]) -> bool:
     return not any(c.state == "failed" for c in checks)
 
 
+def reverify_stale(repo: Path, graph: Path, limit: int = 10, run=run_command) -> list[tuple[dict, Check]]:
+    """Run again the task's own verification command of each stale task, in the order `stale` lists them; each distinct
+    command runs once. The repository's command says nothing about one task, so a task without its own is not run."""
+    repo = repo.resolve()
+    with Relate(graph, read_only=True) as db:
+        rows = sorted(queries.stale_tasks(db), key=lambda r: (queries.task_group(r), queries._natural(r["task"])))
+    results: list[tuple[dict, Check]] = []
+    ran: dict[str, Check] = {}
+    for r in rows[:limit]:
+        try:
+            own = VERIFY_MARK.search(spec_edit.locate(repo, "task", r["task"]).block)
+        except writer.LogError as exc:
+            results.append((r, Check("check", f"{r['task']}: {exc}")))
+            continue
+        if not own:
+            results.append((r, Check("check", f"{r['task']} has no verify command of its own")))
+            continue
+        command = own.group(1).strip()
+        if command not in ran:
+            ran[command] = run(repo, command)
+        results.append((r, ran[command]))
+    return results
+
+
+def format_reverify(results: list[tuple[dict, Check]]) -> tuple[str, bool]:
+    """One line per stale task: ok (it still passes: re-read its wording), FAILED (it no longer passes) or check."""
+    if not results:
+        return "No stale task to re-run.", True
+    mark = {"ok": "ok     ", "failed": "FAILED ", "check": "check  "}
+    ok = all(c.state != "failed" for _, c in results)
+    out = [f"Re-ran the checks of {queries._n(len(results), 'stale task')}: "
+           + ("none failed" if ok else "some failed")]
+    for r, c in results:
+        what = {"ok": "still passes: re-read its wording", "failed": "no longer passes: look at its code",
+                "check": c.text}[c.state]
+        out.append(f"  {mark[c.state]}{r['task']} — {what}" + (f" ({c.text})" if c.state != "check" else ""))
+        if c.detail:
+            out += [f"           {line}" for line in c.detail.splitlines()]
+    return "\n".join(out), ok
+
+
 def format_checks(checks: list[Check], tasks: list[str]) -> str:
     mark = {"ok": "ok     ", "failed": "FAILED ", "check": "check  "}
     head = f"Verify {', '.join(tasks)}" if tasks else "Verify (no task taken: the repository's command)"

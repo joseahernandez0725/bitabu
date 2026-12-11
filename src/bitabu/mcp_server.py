@@ -45,7 +45,11 @@ TOOLS = [
         "inputSchema": {"type": "object", "properties": {
             "limit": {"type": "integer", "default": 20},
             "loose": {"type": "boolean", "default": False,
-                      "description": "Also files only mentioned by the task, not in its completion commit."}}},
+                      "description": "Also files only mentioned by the task, not in its completion commit."},
+            "rerun": {"type": "boolean", "default": False,
+                      "description": "Also run again each listed task's own verification command and say whether it "
+                                     "still passes (slow: one run per distinct command; 5 tasks unless limit says "
+                                     "otherwise)."}}},
     },
     {
         "name": "stale_docs",
@@ -220,6 +224,8 @@ class Server:
                     "Tell them it is waiting for their approval.")
         if not self.graph.exists():
             return f"No graph at {self.graph}. Run `bitabu build` in {self.repo}."
+        if name == "stale_tasks" and args.get("rerun"):
+            return brief.format_reverify(brief.reverify_stale(self.repo, self.graph, int(args.get("limit", 5))))[0]
         with Relate(self.graph, read_only=True) as db:
             if name == "context_for":
                 return queries.format_context(queries.context_for(db, self.repo.name, args["path"]))
