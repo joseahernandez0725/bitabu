@@ -1,7 +1,7 @@
 {
   "name": "bitabu",
   "displayName": "BitaBu",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Coordinates parallel AI chats in one repository: a board of who holds which file, a brief for each task, and a living spec and stage log checked against the code on a Relate graph. Acts only in repositories that use BitaBu (.worklog/ or .bitabu/).",
   "author": {
     "name": "Jose Alejandro Hernandez"
