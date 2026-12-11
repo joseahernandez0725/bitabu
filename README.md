@@ -3,16 +3,24 @@
 [![CI](https://github.com/joseahernandez0725/bitabu/actions/workflows/ci.yml/badge.svg)](https://github.com/joseahernandez0725/bitabu/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**The project's logbook, checked against the code, for chats, people and agents working in parallel.**
+**Coordinates AI chats, people and agents working in parallel on one project, with a logbook checked against the code.**
 
 ![How BitaBu works, in half a minute on the demo: a ticked task whose code changed later; bitabu demo builds the graph; bitabu stale names the task and the commit; before an edit, context_for gives the file's pitfall and who knows it; the view shows two people, their stages and the stale task in red](docs/img/how-it-works.gif)
 
 For developers who build with AI agents: one person with several chats at once, or a team on several computers. When
-several chats work on one repository, the spec falls behind the code, a decision stays in the chat that took it, and
-two chats edit the same file. BitaBu keeps what the project knows (its spec and docs, its decisions and pitfalls, its
-stages) in the repository, checks it against the code in a [Relate](https://relatedb.ai/) graph, and tells every chat,
-every person and every agent what is still true.
+several chats work on one repository, two of them edit the same file, the spec falls behind the code, and a decision
+stays in the chat that took it. BitaBu coordinates that work: it tells every chat, every person and every agent who
+works on what, what no longer matches the code, and what to know before editing a file. It works from the project's
+logbook (its spec and docs, its decisions and pitfalls, its stages), kept in the repository and checked against the
+code in a [Relate](https://relatedb.ai/) graph.
 
+- **In parallel, each on its own task.** Chats on one machine share a board. Before taking a task, `free_tasks` lists
+  the open ones with what each would run into right now, in one Cypher query over the history and the live board.
+  Each takes a task with its brief (its files, when it is done, what to read first) and checks it with `verify` before
+  calling it done. The brief also warns of a clash the board alone cannot see: a file that usually changes with the
+  task's files, from the history in the graph, held by another chat. Editing a file another chat holds stops once and
+  asks you first. People on their own computers share the plan and the log through git, not in real time. Claude Code,
+  Gemini CLI and Codex join the same board; any agent that speaks MCP gets the tools.
 - **Up to date with the code.** It tells you which done tasks and which docs no longer match the code, with the commit
   that did it, and an agent proposes the new wording for you to approve.
 - **Less searching, fewer tokens.** Before an agent edits a file, one call (`context_for`) gives it that file's tasks,
@@ -20,10 +28,6 @@ every person and every agent what is still true.
   with git call after call. Measured on a public repository, 5 runs per question in real Claude Code chats: half the
   turns, half the input tokens and a third of the time to find the stale tasks; a third fewer input tokens before
   editing a file ([Results](#results)).
-- **In parallel, each on its own task.** Chats on one machine share a board: each takes a task with its brief (its
-  files, when it is done, what to read first) and checks it with `verify` before calling it done; editing a file
-  another chat holds stops once and asks you first. People on their own computers share the log through git, not in
-  real time. Claude Code, Gemini CLI and Codex join the same board; any agent that speaks MCP gets the tools.
 - **The person decides.** The agent proposes, the code verifies, the person approves: decisions, pitfalls and spec
   changes are born proposed, and none is confirmed or applied over MCP. Closing a stage drafts its document from the
   log and git.
@@ -32,12 +36,22 @@ every person and every agent what is still true.
   one Cypher pattern: a path of relationships plus something missing
   ([Why a graph](#why-a-graph-and-why-relate)).
 
-BitaBu keeps its own logbook from the first day, written on two machines (Windows and Linux): more than 160 entries and
-more than 35 stage documents. More than 130 tests run in CI on every push. It runs on your machine with Python, git and
-Relate.
+BitaBu was built with BitaBu from the first day, by chats on two machines (Windows and Linux); its logbook has more
+than 190 entries and more than 45 stage documents. More than 160 tests run in CI on every push. It runs on your
+machine with Python, git and Relate.
 
 [Try it in 2 minutes](#try-it-in-2-minutes) · [Explore the view in your browser](https://joseahernandez0725.github.io/bitabu/) ·
 **Demo video (2 min):** [BitaBu on YouTube](https://youtu.be/cm3wd_S-DqA)
+
+### For the judges
+
+| Criterion | Where to look |
+|---|---|
+| Relate & connected context | [Why a graph](#why-a-graph-and-why-relate): why coordination needs a graph, four queries with their output, and the schema; [How it uses Relate](#how-it-uses-relate); the saved store in [`examples/demo-graph/`](examples/demo-graph/); [the queries in your browser](https://joseahernandez0725.github.io/bitabu/cypher.html) |
+| Functionality | [Try it in 2 minutes](#try-it-in-2-minutes); CI on Linux, macOS and Windows; [Tests](#tests) |
+| Usefulness | [Results](#results): measured with real agents on a public repository |
+| Documentation | This README; every stage of the work in [`docs/stages/`](docs/stages/), and the log in [`.worklog/`](.worklog/) |
+| Creativity | [Coordinate](#coordinate-parallel-chats-that-see-each-other): chats that see each other, a brief per task, and a stop before editing a file another chat holds |
 
 ## Try it in 2 minutes
 
@@ -85,6 +99,26 @@ listed by how serious the later change is: `bitabu build` asks `git blame` which
 wrote, and whether later commits changed those lines or only other parts of the file (spacing and lines moved around
 do not count).
 
+## How it uses Relate
+
+- **Mode: directory.** Each repository gets one Relate directory store, in `.bitabu/graph`, rebuilt by `bitabu build`.
+- **Why a directory store:** several chats query the graph at once (each MCP call opens it with `--read-only`) while
+  `bitabu build` or the live view rewrites it; a single `.rl` file refuses every other process while a writer holds it.
+- **What the graph models:** Relate's `git-to-graph` writes the history (`Commit`, `File`, `Person`, `TOUCHED`,
+  `AUTHORED`, `CO_CHANGED`); BitaBu adds the spec, the docs, the log and the stages, joined to the history by file
+  path. The schema and four queries with their output are in [Why a graph](#why-a-graph-and-why-relate).
+
+| Relate | Where BitaBu uses it |
+|---|---|
+| A directory store, read by several chats while one process writes | `src/bitabu/relate_client.py` (`Relate`), `src/bitabu/build.py` |
+| Its MCP server, as BitaBu's only channel to the graph | `src/bitabu/relate_client.py` |
+| The official `git-to-graph` extension | `src/bitabu/build.py` (`run_official`) |
+| Cypher: `EXISTS` subqueries, variable-length paths, lists of maps as parameters | `src/bitabu/queries.py`, `src/bitabu/brief.py` |
+| Range and full-text indexes | `src/bitabu/gitimport.py`, `src/bitabu/specs.py`, `src/bitabu/worklog.py` |
+| Full-text `SEARCH` | `queries.search_log`, `brief.similar_files` |
+| The live board as a query parameter | `queries.free_tasks` |
+| The WebAssembly build | `pages/cypher.html` |
+
 ## Where the data lives
 
 The demo's graph is saved in this repository, in [`examples/demo-graph/`](examples/demo-graph/): a Relate directory
@@ -101,9 +135,7 @@ The saved store needs **Relate 1.6 or newer**, the version the installer gives t
 (`curl -sSfL https://relatedb.ai/install.sh | bash`; on Windows, as in [Install](#install)). `bitabu demo` builds its own
 graph, so it works with either version.
 
-Relate runs as a **directory** store, so hooks and several chats read the graph with `--read-only=live` while one
-process writes it ([why](#why-a-graph-and-why-relate)). In your own project the graph is `.bitabu/graph/`, and it is not
-committed: it is derived from the repository, so every machine rebuilds it with `bitabu build`, while the log it is
+In your own project the graph is `.bitabu/graph/`, and it is not committed: it is derived from the repository, so every machine rebuilds it with `bitabu build`, while the log it is
 built from is committed in `.worklog/`. `python scripts/save_demo_graph.py` rewrites the saved copy, and a test checks
 that it holds the same graph as a fresh `bitabu demo` and answers the queries below.
 
@@ -118,7 +150,7 @@ bitabu graph --html       # writes .bitabu/graph.html: one file, opens with a do
 bitabu graph --serve      # the same view live on http://127.0.0.1:8770, refreshed every 5 s
 ```
 
-Published on every push to `main`, nothing to install: [the demo](https://joseahernandez0725.github.io/bitabu/demo.html)
+Published on every push to `main`, nothing to install: [the demo](https://joseahernandez0725.github.io/bitabu/demo.html#all)
 and [BitaBu itself](https://joseahernandez0725.github.io/bitabu/bitabu.html), with its stages and its real log. The
 view needs a browser with WebGL.
 
@@ -137,6 +169,22 @@ chats on other machines show up when they push and you pull. The view is read-on
 everything with every name).
 
 ## Why a graph (and why Relate)
+
+Coordination is managing the dependencies between activities
+([Malone and Crowston, 1994](https://doi.org/10.1145/174666.174668)). BitaBu handles four kinds of dependency they
+describe:
+
+- **A shared resource:** a file two chats want at once. The board says who holds it.
+- **One activity uses what another produced:** a done task, or a doc, whose code a later commit changed
+  (`COMPLETED_IN`, `IMPLEMENTED_IN`, `LAST_CHANGED_IN`, `TOUCHED`, `REVISITED`), and the hand-overs in the log.
+- **Changes that have to happen together:** files that usually change in the same commit (`CO_CHANGED`), held by
+  different chats.
+- **A goal and its parts:** a spec, its tasks and subtasks, the requirements they cover, and the stages that group the
+  work (`HAS_TASK`, `SUBTASK_OF`, `COVERS`, `IN_STAGE`).
+
+Dependencies are relationships, so BitaBu keeps them in a graph and asks about them in Cypher. The one exception is
+the board of who holds which file right now: it stays a small file, as explained below; `free_tasks` passes it to a
+Cypher query as a parameter.
 
 BitaBu's questions are a few hops long and often ask for something that is *not* there (no later review, no newer
 doc). Here are four, as the Cypher BitaBu runs, on the demo above. Run them inside `bitabu-demo`; the output is what
@@ -217,8 +265,9 @@ questions could be written in SQL, but as recursive joins and anti-joins; here e
 **What goes in git and what does not.** The graph is derived: every machine rebuilds it from the repository, and it is
 never committed. The log is not derivable (why a decision was taken), so it lives in git as one Markdown file per entry,
 which merges cleanly; Relate's own Markdown mode was tried first and conflicted in git on its per-label `index.md`,
-`log.md` and `manifest.json`. The graph is a Relate directory store, so hooks and chats can read it with
-`--read-only=live` while one process writes; a single `.rl` file refuses every other process while a writer holds it.
+`log.md` and `manifest.json`. The graph is a Relate directory store, so chats can read it with `--read-only`
+while one process writes; a single `.rl` file refuses every other process while a writer holds it. The hooks never open
+the graph: they read git, the log and the board, so they stay fast on every edit.
 The board of chats and claims is the one piece outside the graph: many short-lived hooks write it at once, and a Relate
 store admits one writer, so it is a small file in the git common directory.
 
@@ -528,8 +577,8 @@ shell does the same.
 
 ## Built with
 
-- **Relate:** the embedded graph database as a directory store (hooks and chats read it with `--read-only=live` while
-  one process writes), Cypher, its MCP server, and the official `git-to-graph` extension on Linux and macOS. On
+- **Relate:** the embedded graph database as a directory store (chats read it with `--read-only` while one process
+  writes), Cypher, its MCP server, and the official `git-to-graph` extension on Linux and macOS. On
   Windows, where the extension is not available, BitaBu's own importer writes the same schema.
 - **Agents it works with:** Claude Code (hooks and MCP tools, or the plugin), Gemini CLI and Codex (hooks and MCP
   tools).
@@ -592,7 +641,7 @@ and MCP server.
 python -m unittest discover -s tests
 ```
 
-More than 130 tests; they build small invented repositories on the fly, and one of them runs the Cypher queries shown
+More than 160 tests; they build small invented repositories on the fly, and one of them runs the Cypher queries shown
 above from this README. No real project data is used.
 
 ## The name

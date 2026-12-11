@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "bitabu"
 version = "0.3.0"
-description = "The project's logbook, checked against the code, for chats, people and agents working in parallel. Built on Relate."
+description = "Coordinates AI chats, people and agents working in parallel on one project, with a logbook checked against the code. Built on Relate."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"

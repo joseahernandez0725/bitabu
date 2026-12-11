@@ -1,6 +1,6 @@
 {
   "name": "bitabu",
-  "description": "BitaBu: the project's logbook, checked against the code. Built on Relate.",
+  "description": "BitaBu coordinates AI chats, people and agents on one project, with a logbook checked against the code. Built on Relate.",
   "owner": {
     "name": "Jose Alejandro Hernandez"
   },
@@ -8,7 +8,7 @@
     {
       "name": "bitabu",
       "source": "./",
-      "description": "A living spec, a stage log and a board of parallel chats: hooks, MCP tools and the bitabu command for Claude Code."
+      "description": "A board of parallel chats, a living spec and a stage log: hooks, MCP tools and the bitabu command for Claude Code."
     }
   ]
 }

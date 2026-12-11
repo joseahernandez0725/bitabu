@@ -60,10 +60,10 @@ jobs:
           <style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#222;background:#fff}
           a{color:#0b5cad}li{margin:.6rem 0}</style></head>
           <body><h1>BitaBu</h1>
-          <p>The project's logbook, checked against the code, for chats, people and agents working in parallel.
+          <p>Coordinates AI chats, people and agents working in parallel on one project, with a logbook checked against the code.
           Two read-only views, built from the repository on every push to main:</p>
           <ul>
-          <li><a href="demo.html">The demo</a>: an invented bakery from <code>bitabu demo</code>, with its stale task in red.</li>
+          <li><a href="demo.html#all">The demo</a>: an invented bakery from <code>bitabu demo</code>, with its stale task in red.</li>
           <li><a href="bitabu.html">BitaBu itself</a>: this repository, its stages and its log, written on two machines.</li>
           <li><a href="cypher.html">Ask the demo's graph</a>: the four Cypher queries of the README, run in your browser by Relate compiled to WebAssembly.</li>
           </ul>
