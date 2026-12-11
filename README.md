@@ -297,6 +297,13 @@ Setup, every run's data, the hand-made lists and the caveats:
 [`docs/measurements/2026-12-09-tomation.md`](docs/measurements/2026-12-09-tomation.md). The first measurement, one run
 per question on a private repository, is kept as history in [`docs/measurements/`](docs/measurements/).
 
+**The likely files of a new task,** measured on 2026-12-10 on the same repository and commit by replaying its history:
+for 413 done tasks with code files, their words taken without any file name, the brief's first 10 suggestions held
+50.0% of each task's files on average, against 33.0% for the 10 files that had changed most (counting only what came
+before each task); 46.3% when only other specs' tasks count, as for the first task of a new spec. With 5 suggestions,
+42.7% against 20.2%. To repeat it: `python scripts/measure_routes.py <repo>`; details and limits in
+[`docs/measurements/2026-12-10-routes-tomation.md`](docs/measurements/2026-12-10-routes-tomation.md).
+
 ## How it works
 
 ### Plan: a spec that stays true
