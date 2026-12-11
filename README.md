@@ -5,6 +5,15 @@
 
 **Coordinates AI chats, people and agents working in parallel on one project, with a logbook checked against the code.**
 
+Same question, same public repository, 5 runs each: to find the done tasks whose code changed, an agent with BitaBu
+takes 5 turns and 22 seconds, and finds all of them at least as often; without it, 10 turns and 77 seconds
+([Results](#results)).
+
+**For judges, 60 seconds, nothing to install:** (1) [the demo view](https://joseahernandez0725.github.io/bitabu/demo.html#all),
+with the stale task in red; (2) [the four Cypher queries of this README running in Relate in your browser](https://joseahernandez0725.github.io/bitabu/cypher.html);
+(3) [the 2-minute video](https://youtu.be/cm3wd_S-DqA). Then [Try it in 2 minutes](#try-it-in-2-minutes) runs it on
+your machine.
+
 ![How BitaBu works, in half a minute on the demo: a ticked task whose code changed later; bitabu demo builds the graph; bitabu stale names the task and the commit; before an edit, context_for gives the file's pitfall and who knows it; the view shows two people, their stages and the stale task in red](docs/img/how-it-works.gif)
 
 For developers who build with AI agents: one person with several chats at once, or a team on several computers. When
