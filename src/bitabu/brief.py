@@ -325,11 +325,33 @@ def verify(repo: Path, graph: Path, tasks: list[str], files: list[str], run=run_
         elif _block_at_head(repo, b) == b.block:
             checks.append(Check("check", f"{b.key} is ticked, but its lines in {b.tasks_file} were not revised "
                                          f"while {', '.join(mine)} changed: does its wording still hold?"))
+    checks += rule_checks(repo, graph)
     _, issues = worklog.check(repo)
     errors = [i for i in issues if i.level == "error"]
     checks.append(Check("failed", f"log check: {len(errors)} error{'s' if len(errors) != 1 else ''}", "\n".join(
         str(i) for i in errors[:5])) if errors else Check("ok", "log check: 0 errors"))
     return checks
+
+
+def rule_checks(repo: Path, graph: Path, rules_shown: int = 3, items_shown: int = 3) -> list[Check]:
+    """The team's broken rules (.bitabu-rules/), as `check` lines: a warning in verify, never a failure."""
+    from . import rules
+    found = rules.load(repo)
+    if not found or not graph.exists():
+        return []
+    try:
+        with Relate(graph, read_only=True) as db:
+            bad = rules.broken(rules.run(db, found))
+    except RelateError as exc:
+        return [Check("check", f"could not run the team's rules ({exc}); run `bitabu build`")]
+    out = []
+    for r in bad[:rules_shown]:
+        what = f"could not run: {r.error[:120]}" if r.error else ", ".join(r.items[:items_shown]) + (
+            f" (+{len(r.items) - items_shown} more)" if len(r.items) > items_shown else "")
+        out.append(Check("check", f"rule broken: {r.rule.name}: {what}"))
+    if bad:
+        out.append(Check("check", "run `bitabu rules` for all"))
+    return out
 
 
 def verify_session(repo: Path, graph: Path, session: str, task: str = "") -> tuple[str, bool]:

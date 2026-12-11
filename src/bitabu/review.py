@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import brief, queries, specs
+from . import brief, queries, rules, specs
 from .relate_client import Relate
 
 MARK = "<!-- bitabu -->"          # the workflow finds its own comment by this first line
@@ -63,6 +63,8 @@ def report(db: Relate, repo: Path, base: str, head: str) -> dict:
                    if stored else [],
         "people": sorted(people.items(), key=lambda p: (-p[1], p[0])),
         "ticked": db.read(TICKED, shas=sorted(shas)) if shas else [],
+        "rules": [{"rule": r.rule.name, "items": r.items, "error": r.error}
+                  for r in rules.broken(rules.run(db, rules.load(repo)))],
     }
 
 
@@ -89,6 +91,10 @@ def format_markdown(r: dict) -> str:
     body += _section("Who knows its code files (most commits on them)", [
         f"- {name}: {queries._n(n, 'commit')}" for name, n in r["people"]])
     body += _section("Tasks it ticks", [f"- `{t['task']}` {queries._short(t['title'], 80)}" for t in r["ticked"]])
+    body += _section("The team's rules it breaks (.bitabu-rules/)", [
+        f"- {b['rule']}: " + (f"could not run ({b['error'][:120]})" if b["error"]
+                              else ", ".join(f"`{i}`" for i in b["items"][:5]))
+        for b in r.get("rules", [])])
     if not body:
         body = ["", "Nothing in the plan or the log depends on what this pull request changes."]
     return "\n".join(out + body + ["", "_From the Relate graph of this pull request. A warning, not a check: the "

@@ -267,6 +267,25 @@ exactly) or `bitabu spec reject <id>`.
 its own (`` verify: `…` `` in its lines) and says whether it still passes. A task whose command passes needs its wording
 read again; one whose command fails needs its code looked at. Commands run only when you ask.
 
+**The team's own rules.** Each file in `.bitabu-rules/` holds a Cypher query that should return nothing, with a
+`// why:` line. `bitabu rules` runs them read-only, and `verify` shows the ones that break. A team writes down what it
+agreed on, such as "every acceptance criterion has a task", without touching BitaBu's code. This repository keeps two:
+
+```cypher
+// rule: a pitfall names the files it is about
+// why: context_for and the stop before an edit show a pitfall only through the files it affects
+MATCH (e:Pitfall) WHERE e.current AND NOT EXISTS { MATCH (e)-[:AFFECTS]->(:File) }
+RETURN e.id AS item
+```
+
+```text
+2 rules in .bitabu-rules/, 0 broken (from the last bitabu build).
+
+- every acceptance criterion has a task: holds
+
+- a pitfall names the files it is about: holds
+```
+
 ### Record: a log of every stage
 
 What cannot be derived from the code — decisions and why, pitfalls, hand-overs, stages — lives in `.worklog/`, one
@@ -411,6 +430,7 @@ Only the board stays on one machine: who holds which file right now.
 | `bitabu free [--session <id>]` | The open tasks of the spec, with what each would run into right now |
 | `bitabu routes "<words>"` | The files that done tasks with similar words changed: where new work will likely land |
 | `bitabu pr [--base <ref>]` | What a branch means for the plan, in Markdown: the comment the GitHub Action keeps on each pull request |
+| `bitabu rules [--strict]` | The team's rules in `.bitabu-rules/`: Cypher queries that should return nothing, run read-only |
 | `bitabu verify [task]` | The task's verification command, stale docs and task lines for the changed files, the log |
 | `bitabu hooks install [--agent claude-code\|gemini\|codex]`, `bitabu hook <event>` | The hooks for Claude Code, Gemini CLI or Codex |
 | `bitabu graph --html [file]` | The project as a 3D, 2.5D or 2D view in one offline HTML file (read-only) |

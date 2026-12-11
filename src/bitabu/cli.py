@@ -7,7 +7,8 @@ import os
 import sys
 from pathlib import Path
 
-from . import brief, coord, demo, graph_html, hooks, measure, queries, review, spec_edit, stages, sync, worklog, writer
+from . import (brief, coord, demo, graph_html, hooks, measure, queries, review, rules, spec_edit, stages, sync,
+               worklog, writer)
 from .build import build, default_graph
 from .relate_client import Relate, RelateError
 
@@ -234,6 +235,9 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument("files", nargs="*")
     rl.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""))
     sub.add_parser("claims", help="active chats in this repository and what each one holds")
+    ru = sub.add_parser("rules", help="the team's rules in .bitabu-rules/: Cypher queries that should return "
+                                      "nothing, run read-only")
+    ru.add_argument("--strict", action="store_true", help="exit 1 when a rule is broken (for CI)")
     pr = sub.add_parser("pr", help="what a branch means for the plan, in Markdown: the comment the GitHub Action "
                                    "keeps on each pull request")
     pr.add_argument("--base", default="main")
@@ -393,6 +397,11 @@ def main(argv: list[str] | None = None) -> int:
                     rows = queries.stale_tasks(db, strict=not args.loose)
                     text = queries.format_stale_tasks(rows, args.limit)
                 print(json.dumps(rows, indent=2, ensure_ascii=False) if args.json else text)
+            elif args.cmd == "rules":
+                results = rules.run(db, rules.load(repo))
+                print(rules.format_rules(results))
+                if args.strict and rules.broken(results):
+                    return 1
             elif args.cmd == "pr":
                 r = review.report(db, repo, args.base, args.head)
                 print(json.dumps(r, indent=2, ensure_ascii=False) if args.json else review.format_markdown(r), end="")
