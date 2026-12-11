@@ -1,0 +1,18 @@
+[
+  {
+    "title": "What changed under my feet?",
+    "cypher": "MATCH (t:Task)-[:COMPLETED_IN]->(done:Commit), (t)-[:IMPLEMENTED_IN]->(f:File)<-[:TOUCHED]-(later:Commit)\nWHERE later.authored_at > done.authored_at\n  AND NOT EXISTS { MATCH (rev:Commit)-[:REVISITED]->(t) WHERE rev.authored_at >= later.authored_at }\nRETURN t.key AS task, f.path AS file, later.subject AS changed_by"
+  },
+  {
+    "title": "What do I need to know before touching this file?",
+    "cypher": "MATCH (f:File {path: 'bitabu-demo/src/payments.py'})<-[:IMPLEMENTED_IN]-(t:Task)-[:COVERS]->(r:Requirement)\nOPTIONAL MATCH (e:Entry)-[:AFFECTS]->(f) WHERE e.current\nRETURN t.key AS task, collect(DISTINCT r.text) AS requirements, collect(DISTINCT e.title) AS read_first"
+  },
+  {
+    "title": "Which docs went stale, and which commit did it?",
+    "cypher": "MATCH (d:Doc {kind: 'doc'})-[:LAST_CHANGED_IN]->(last:Commit),\n      (d)-[:MENTIONS]->(f:File)<-[:TOUCHED]-(c:Commit)\nWHERE c.authored_at > last.authored_at\nRETURN d.path AS doc, f.path AS file, c.subject AS changed_by"
+  },
+  {
+    "title": "In which stage did this task go stale, who worked there, and what did they record?",
+    "cypher": "MATCH (t:Task {key: 'checkout/2'})<-[:LEFT_STALE]-(c:Commit)-[:IN_STAGE]->(s:Stage)\nMATCH (s)-[:ON_MACHINE]->(m:Machine), (s)-[:ADDED_IN]->(:Commit)<-[:AUTHORED]-(p:Person)\nOPTIONAL MATCH (e:Entry)-[:PART_OF]->(s) WHERE e.type IN ['decision', 'pitfall'] AND e.current\nRETURN c.subject AS left_stale_by, s.stage AS stage, p.name + ' @ ' + m.name AS team, collect(e.title) AS recorded_there"
+  }
+]

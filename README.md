@@ -122,6 +122,10 @@ Published on every push to `main`, nothing to install: [the demo](https://joseah
 and [BitaBu itself](https://joseahernandez0725.github.io/bitabu/bitabu.html), with its stages and its real log. The
 view needs a browser with WebGL.
 
+**Ask the graph in your browser:** [the demo's graph in Cypher](https://joseahernandez0725.github.io/bitabu/cypher.html).
+The four queries of [Why a graph](#why-a-graph-and-why-relate) run on the saved demo store in Relate's WebAssembly
+build, with nothing to install, and you can write your own.
+
 Project, teams (amber; bright while they act), stages, tasks and each stage's commits, top to bottom; the stale task
 is red, and a task that sits in two stages has two lilac lines up. Click a stage or a team to open it, a task to see
 why it is stale and which decisions and pitfalls apply, the project for the log, "Commits" for each commit's effect;
@@ -529,7 +533,9 @@ shell does the same.
   Windows, where the extension is not available, BitaBu's own importer writes the same schema.
 - **Agents it works with:** Claude Code (hooks and MCP tools, or the plugin), Gemini CLI and Codex (hooks and MCP
   tools).
-- **Third-party:** three.js, three-spritetext and 3d-force-graph (MIT), bundled for the offline view.
+- **Third-party:** three.js, three-spritetext and 3d-force-graph (MIT), bundled for the offline view; Relate's
+  WebAssembly build (`@relate/relate-wasm`, Apache-2.0), fetched with its checksum by the Pages workflow for the Cypher
+  page.
 - **AI tools:** Claude Code as a pair programmer; Gemini CLI and Codex to test the hooks. BitaBu itself calls no AI
   model.
 

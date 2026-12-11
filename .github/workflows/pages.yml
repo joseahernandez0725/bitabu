@@ -50,7 +50,9 @@ jobs:
           (cd "$RUNNER_TEMP" && bitabu demo > /dev/null && cd bitabu-demo && bitabu graph --html "$site/demo.html")
           bitabu build > /dev/null
           bitabu graph --html "$site/bitabu.html"
-          if grep -q '<script[^>]*src=' "$site"/*.html; then echo 'the view must not load scripts from the network'; exit 1; fi
+          # the two views are one offline file each: no script may come from elsewhere (cypher.html, below, loads
+          # Relate's WebAssembly build from this same site)
+          if grep -q '<script[^>]*src=' "$site/demo.html" "$site/bitabu.html"; then echo 'the view must not load scripts from the network'; exit 1; fi
           cat > "$site/index.html" <<'EOF'
           <!doctype html>
           <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -63,12 +65,20 @@ jobs:
           <ul>
           <li><a href="demo.html">The demo</a>: an invented bakery from <code>bitabu demo</code>, with its stale task in red.</li>
           <li><a href="bitabu.html">BitaBu itself</a>: this repository, its stages and its log, written on two machines.</li>
+          <li><a href="cypher.html">Ask the demo's graph</a>: the four Cypher queries of the README, run in your browser by Relate compiled to WebAssembly.</li>
           </ul>
           <p>Click a task, a stage or a team to open it; 3D, 2.5D and 2D change the view.
           <a href="https://github.com/joseahernandez0725/bitabu">The repository</a> · try it in 2 minutes from its README.</p>
           </body></html>
           EOF
           ls -la "$site"
+
+      - name: The Cypher page
+        run: |
+          site="$PWD/_site"
+          bash scripts/fetch_relate_wasm.sh "$site/vendor"
+          python scripts/export_graph_json.py examples/demo-graph "$site/demo-graph.json"
+          cp pages/cypher.html pages/queries.json "$site/"
 
       - uses: actions/upload-pages-artifact@v3
         with:

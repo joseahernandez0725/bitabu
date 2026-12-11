@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BitaBu · ask the demo's graph in Cypher</title>
+<!-- Published by the Pages workflow. The saved demo store (examples/demo-graph), exported as JSON, is loaded into
+     Relate's WebAssembly build (@relate/relate-wasm, pinned with its npm integrity). Nothing leaves the browser. -->
+<style>
+  :root { --bg: #0d1117; --panel: #161b22; --line: #30363d; --text: #e6edf3; --dim: #8b949e; --accent: #a78bfa;
+          --relate: #38bdf8; --red: #e5484d; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p { color: var(--dim); margin: 6px 0 14px; }
+  a { color: var(--relate); }
+  .queries { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+           padding: 7px 12px; font: inherit; cursor: pointer; text-align: left; }
+  button:hover { border-color: var(--accent); }
+  button.run { background: var(--accent); color: #0d1117; border-color: var(--accent); font-weight: 600; }
+  textarea { width: 100%; min-height: 150px; background: var(--panel); color: var(--text); border: 1px solid var(--line);
+             border-radius: 8px; padding: 10px; font: 13px/1.5 var(--mono); resize: vertical; }
+  .bar { display: flex; align-items: center; gap: 12px; margin: 8px 0 16px; color: var(--dim); }
+  .wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; font: 13px/1.45 var(--mono); }
+  th, td { border-bottom: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { color: var(--relate); background: var(--panel); position: sticky; top: 0; }
+  .error { color: var(--red); white-space: pre-wrap; font-family: var(--mono); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ask the demo's graph in Cypher</h1>
+  <p>The graph of <code>bitabu demo</code>, saved in the repository as a Relate directory store
+    (<a href="https://github.com/joseahernandez0725/bitabu/tree/main/examples/demo-graph">examples/demo-graph</a>),
+    runs here in Relate compiled to WebAssembly. Nothing to install and nothing leaves your browser. The four queries
+    are the ones in the README's <a href="https://github.com/joseahernandez0725/bitabu#why-a-graph-and-why-relate">Why a
+    graph</a>; change them or write your own: the graph is a copy in this tab.</p>
+  <div class="queries" id="queries"></div>
+  <textarea id="cypher" spellcheck="false" aria-label="Cypher query"></textarea>
+  <div class="bar"><button class="run" id="run" disabled>Run</button><span id="status">Loading Relate…</span></div>
+  <div id="out"></div>
+</main>
+<script type="module">
+import init, { RelateDb } from "./vendor/relate.js";
+
+const $ = id => document.getElementById(id);
+const status = text => { $("status").textContent = text; };
+let db;
+
+function rows(envelope) {              // Relate's wire envelope: {columns, rows, stats, error}
+  const r = JSON.parse(envelope);
+  if (r.error) throw new Error(r.error);
+  return r;
+}
+
+function run(cypher, params) {
+  return rows(db.execute(cypher, params ? JSON.stringify(params) : null));
+}
+
+async function load() {
+  await init({ module_or_path: "./vendor/relate_bg.wasm" });
+  db = new RelateDb();
+  const data = await (await fetch("demo-graph.json")).json();
+  run("CREATE INDEX load_id IF NOT EXISTS FOR (n:_Load) ON (n._id)");
+  const byLabels = new Map();          // one CREATE per set of labels (labels cannot be parameters)
+  for (const n of data.nodes) {
+    const key = n.labels.join(":");
+    if (!byLabels.has(key)) byLabels.set(key, []);
+    byLabels.get(key).push({ id: n.id, p: n.p });
+  }
+  for (const [labels, list] of byLabels) {
+    const tags = labels.split(":").map(l => "`" + l.replaceAll("`", "") + "`").join(":");
+    run(`UNWIND $rows AS r CREATE (n:_Load:${tags}) SET n = r.p, n._id = r.id`, { rows: list });
+  }
+  const byType = new Map();
+  for (const r of data.relationships) {
+    if (!byType.has(r.type)) byType.set(r.type, []);
+    byType.get(r.type).push({ a: r.a, b: r.b, p: r.p });
+  }
+  for (const [type, list] of byType) {
+    run("UNWIND $rows AS r MATCH (a:_Load {_id: r.a}), (b:_Load {_id: r.b}) " +
+        "CREATE (a)-[x:`" + type.replaceAll("`", "") + "`]->(b) SET x = r.p", { rows: list });
+  }
+  for (const [label, keys] of Object.entries(data.datetimes)) {
+    for (const k of keys) {
+      run("MATCH (n:`" + label + "`) WHERE n.`" + k + "` IS NOT NULL SET n.`" + k + "` = datetime(n.`" + k + "`)");
+    }
+  }
+  run("MATCH (n:_Load) REMOVE n:_Load, n._id");
+  run("DROP INDEX load_id IF EXISTS");
+  return data;
+}
+
+function show(result, ms) {
+  const out = $("out");
+  out.replaceChildren();
+  const wrap = document.createElement("div");
+  wrap.className = "wrap";
+  const table = document.createElement("table");
+  const head = table.createTHead().insertRow();
+  for (const c of result.columns) {
+    const th = document.createElement("th");
+    th.textContent = c;
+    head.appendChild(th);
+  }
+  const body = table.createTBody();
+  for (const row of result.rows) {
+    const tr = body.insertRow();
+    for (const c of result.columns) {
+      const v = row[c];
+      tr.insertCell().textContent = typeof v === "string" ? v : JSON.stringify(v);
+    }
+  }
+  wrap.appendChild(table);
+  out.appendChild(wrap);
+  status(`${result.rows.length} row${result.rows.length === 1 ? "" : "s"} in ${ms.toFixed(1)} ms`);
+}
+
+function runBox() {
+  const t0 = performance.now();
+  try {
+    show(run($("cypher").value), performance.now() - t0);
+  } catch (e) {
+    $("out").replaceChildren(Object.assign(document.createElement("div"), { className: "error", textContent: e.message }));
+    status("error");
+  }
+}
+
+const queries = await (await fetch("queries.json")).json();
+for (const q of queries) {
+  const b = document.createElement("button");
+  b.textContent = q.title;
+  b.onclick = () => { $("cypher").value = q.cypher; runBox(); };
+  $("queries").appendChild(b);
+}
+$("cypher").value = queries[0].cypher;
+$("run").onclick = runBox;
+$("cypher").addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") runBox(); });
+try {
+  const data = await load();
+  status(`Loaded ${data.nodes.length} nodes and ${data.relationships.length} relationships.`);
+  $("run").disabled = false;
+  window.bitabuReady = true;           // for the page's own check in CI-free runs
+} catch (e) {
+  status("could not load: " + e.message);
+}
+</script>
+</body>
+</html>
