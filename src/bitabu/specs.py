@@ -313,7 +313,9 @@ def index_repo(db: Relate, repo: Path, history: list[GitCommit]) -> Index:
 
     for stmt in ("CREATE INDEX task_key IF NOT EXISTS FOR (t:Task) ON (t.key)",
                  "CREATE INDEX requirement_key IF NOT EXISTS FOR (r:Requirement) ON (r.key)",
-                 "CREATE INDEX spec_name IF NOT EXISTS FOR (s:Spec) ON (s.name)"):
+                 "CREATE INDEX spec_name IF NOT EXISTS FOR (s:Spec) ON (s.name)",
+                 # a task that names no file yet: the done tasks with similar words (brief.SIMILAR)
+                 "CREATE FULLTEXT INDEX task_text IF NOT EXISTS FOR (t:Task) ON EACH [t.title, t.text]"):
         db.write(stmt)
 
     # docs ------------------------------------------------------------------

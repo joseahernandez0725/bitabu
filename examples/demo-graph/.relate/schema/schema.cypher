@@ -8,3 +8,4 @@ CREATE RANGE INDEX `person_email` FOR (n:`Person`) ON (n.`email`);
 CREATE RANGE INDEX `requirement_key` FOR (n:`Requirement`) ON (n.`key`);
 CREATE RANGE INDEX `spec_name` FOR (n:`Spec`) ON (n.`name`);
 CREATE RANGE INDEX `task_key` FOR (n:`Task`) ON (n.`key`);
+CREATE FULLTEXT INDEX `task_text` FOR (n:`Task`) ON EACH [n.`title`, n.`text`] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard-no-stop-words',`fulltext.eventually_consistent`: false}};

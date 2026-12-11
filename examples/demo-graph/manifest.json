@@ -2,11 +2,11 @@
   "format_version": 9,
   "next_node_id": 65,
   "next_rel_id": 297,
-  "checkpoint_lsn": 44,
-  "commit_ts": 45,
+  "checkpoint_lsn": 45,
+  "commit_ts": 46,
   "node_parts": [
     {
-      "path": "nodes/0-262144-bce498ecb2ebf8e4a7c8e1103edf11a2.parquet",
+      "path": "nodes/0-262144-23ffd074301581d456f11acf9ec2dc36.parquet",
       "id_lo": 0,
       "id_hi": 262144,
       "rows": 65,
@@ -15,7 +15,7 @@
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-0839e054dea6e497ca04147d614d2721.parquet",
+      "path": "relationships/0-262144-fc86b929b76811643b758bd0f2e1201c.parquet",
       "id_lo": 0,
       "id_hi": 262144,
       "rows": 297,
@@ -75,6 +75,11 @@
       "name": "task_key",
       "label": "Task",
       "property": "key"
+    },
+    {
+      "name": "task_text",
+      "label": "Task",
+      "property": "title,text#FULLTEXT#task_text"
     }
   ],
   "constraints": [],
@@ -204,6 +209,18 @@
           "key"
         ],
         "with_properties": []
+      },
+      "task_text": {
+        "kind": "Fulltext",
+        "relationship": false,
+        "labels": [
+          "Task"
+        ],
+        "properties": [
+          "title",
+          "text"
+        ],
+        "with_properties": []
       }
     },
     "index_options": {
@@ -244,7 +261,22 @@
       "person_email": {},
       "requirement_key": {},
       "spec_name": {},
-      "task_key": {}
+      "task_key": {},
+      "task_text": {
+        "indexConfig": {
+          "t": "map",
+          "v": {
+            "fulltext.analyzer": {
+              "t": "string",
+              "v": "standard-no-stop-words"
+            },
+            "fulltext.eventually_consistent": {
+              "t": "bool",
+              "v": false
+            }
+          }
+        }
+      }
     },
     "graph_types": {},
     "current_graph_type": {

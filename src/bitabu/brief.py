@@ -23,6 +23,7 @@ from .specs import TASK_LINE, requirement_refs
 
 VERIFY_FILE = ".bitabu-verify"
 VERIFY_MARK = re.compile(r"\bverify:\s*`([^`]+)`", re.I)
+REQS_MARK = re.compile(r"_Requirements?:[^_\n]*_?", re.I)
 TASK_KEY = re.compile(r"^[\w.-]+(?:/[\w.-]+)*/\d+[A-Za-z]?(?:\.\d+)*$")
 BACKTICKED_PATH = re.compile(r"`([\w./-]+\.\w+)`")
 VERIFY_TIMEOUT = 15 * 60
@@ -49,6 +50,23 @@ MATCH (f:File)-[r:CO_CHANGED]-(o:File) WHERE f.path IN $paths AND NOT o.path IN 
 RETURN o.path AS file, max(r.count) AS times ORDER BY times DESC, file LIMIT $limit
 """
 
+# A task that names no file yet: the files that done tasks with similar words changed, by the routes rule (via a
+# mention, or ticked in a commit shared by three tasks or fewer). Words, not vectors: BitaBu calls no AI model.
+# $before is for measuring only (a task done later does not count); the brief passes null.
+SIMILAR = """
+MATCH (t:Task)
+SEARCH t IN (FULLTEXT INDEX task_text FOR $words LIMIT 50) SCORE AS score
+WITH t, score WHERE t.done AND t.key <> $key
+MATCH (t)-[:COMPLETED_IN]->(c:Commit)
+WHERE $before IS NULL OR c.authored_at < datetime($before)
+MATCH (t)-[r:IMPLEMENTED_IN]->(f:File)
+WHERE (r.via_mention OR r.shared <= 3)
+  AND NOT (f.path ENDS WITH '.md' OR f.path ENDS WITH '.mdx' OR f.path ENDS WITH '.txt')
+WITH f, sum(score) AS weight, collect(DISTINCT t.key) AS tasks
+RETURN f.path AS file, weight, tasks[..3] AS because
+ORDER BY weight DESC, file LIMIT $limit
+"""
+
 DOCS = """
 MATCH (d:Doc)-[:MENTIONS]->(f:File) WHERE f.path IN $paths
   AND NOT (d.kind = 'spec' AND d.path ENDS WITH '/tasks.md') AND NOT d.kind IN ['worklog', 'stage']
@@ -73,6 +91,30 @@ class Brief:
     verify: str = ""
     verify_from: str = ""
     coupled: list[tuple[str, int]] = field(default_factory=list)       # (file, commits together)
+    likely: list[tuple[str, list[str]]] = field(default_factory=list)  # (file, done tasks with similar words)
+
+
+def similar_files(db: Relate, words: list[str], exclude_key: str = "", limit: int = 8,
+                  before: str | None = None) -> list[tuple[str, list[str]]]:
+    """The files done tasks with similar words changed, best first, each with the tasks it comes from."""
+    if not words:
+        return []
+    rows = db.read(SIMILAR, words=" ".join(words), key=exclude_key, before=before, limit=limit)
+    return [(queries.rel(r["file"]), r["because"]) for r in rows]
+
+
+def likely_files(repo: Path, graph: Path, text: str, exclude_key: str = "") -> list[tuple[str, list[str]]]:
+    if not graph.exists():
+        return []
+    try:
+        with Relate(graph, read_only=True) as db:
+            return similar_files(db, queries.search_words(text, 10), exclude_key)
+    except RelateError:
+        return []
+
+
+def format_likely(likely: list[tuple[str, list[str]]]) -> str:
+    return ", ".join(f"{f} (like {', '.join(because)})" for f, because in likely)
 
 
 def repo_verify(repo: Path) -> str:
@@ -102,6 +144,7 @@ def make(repo: Path, graph: Path, key: str) -> Brief:
     routes = list(dict.fromkeys(p for p in named if "/" in p or (repo / p).is_file()))
     read_first: list[dict] = []
     coupled: list[tuple[str, int]] = []
+    likely: list[tuple[str, list[str]]] = []
     if graph.exists():
         try:
             with Relate(graph, read_only=True) as db:
@@ -111,12 +154,15 @@ def make(repo: Path, graph: Path, key: str) -> Brief:
                 in_graph = [queries.stored(repo.name, p) for p in routes]
                 read_first = db.read(ENTRIES, paths=in_graph)
                 coupled = [(queries.rel(r["file"]), r["times"]) for r in db.read(COUPLED, paths=in_graph, limit=8)]
+                if not routes:         # suggestions with their reason, never routes: the chat or the person chooses
+                    words = REQS_MARK.sub("", VERIFY_MARK.sub("", it.block))   # every task has that line
+                    likely = similar_files(db, queries.search_words(words, 10), key)
         except RelateError:
             pass                       # the brief still has what tasks.md says
     own = VERIFY_MARK.search(it.block)
     verify, source = (own.group(1).strip(), "the task") if own else (repo_verify(repo), VERIFY_FILE)
     return Brief(key, it.text.strip(), done, it.path, it.block, routes, reqs, read_first,
-                 verify, source if verify else "", coupled)
+                 verify, source if verify else "", coupled, likely)
 
 
 def format_coupled(coupled: list[tuple[str, int]], held: dict[str, list[dict]] | None = None) -> str:
@@ -135,6 +181,9 @@ def format_coupled(coupled: list[tuple[str, int]], held: dict[str, list[dict]] |
 def format_brief(b: Brief, conflicts: list[dict] | None = None, held: dict[str, list[dict]] | None = None) -> str:
     out = [f"{b.key} — {b.title} [{'done' if b.done else 'open'}] ({b.tasks_file})",
            f"  routes:     {', '.join(b.routes) if b.routes else '(the task names no file; claim the files you edit)'}"]
+    if not b.routes and b.likely:
+        out.append(f"  likely files: {format_likely(b.likely)} — from done tasks with similar words; claim the ones "
+                   "you will edit")
     if b.coupled:
         out.append(f"  changes with: {format_coupled(b.coupled, held)}")
     out.append("  done when:")
@@ -170,13 +219,17 @@ def take(repo: Path, graph: Path, session: str, task: str, files: list[str]) -> 
             note = f" ({exc}; taken as a name)"
     if b is None:
         if not files:
-            raise writer.LogError("give the files, or a spec task key such as checkout/2 to take its routes")
+            likely = likely_files(repo, graph, task)
+            hint = f"; done tasks with similar words changed {format_likely(likely)}" if likely else ""
+            raise writer.LogError("give the files, or a spec task key such as checkout/2 to take its routes" + hint)
         conflicts = coord.claim(repo, session, task, files)
         text = f"{session} holds {', '.join(files)} for: {task}{note}"
         return "\n".join([text] + [f"  WARNING: {coord.warning([c])}" for c in conflicts])
     take_files = list(dict.fromkeys(b.routes + [writer.normalize_path(f) for f in files]))
     if not take_files:
-        raise writer.LogError(f"{task} names no file in {b.tasks_file}: give the files it will touch")
+        hint = (f"; done tasks with similar words changed {format_likely(b.likely)}: choose the ones you will edit"
+                if b.likely else "")
+        raise writer.LogError(f"{task} names no file in {b.tasks_file}: give the files it will touch{hint}")
     conflicts = coord.claim(repo, session, b.key, take_files, b.title, coupled=b.coupled)
     held = {f: coord.holders(repo, f, session) for f, _ in b.coupled}     # a warning, never a stop
     return f"{session} takes {b.key} and holds {', '.join(take_files)}\n" + format_brief(b, conflicts, held)

@@ -75,7 +75,9 @@ TOOLS = [
                         "to take that task: its files are taken for you and you get its brief (routes, the "
                         "requirements that say when it is done, the verification command, what to read first). "
                         "Editing a file outside what this chat took is then stopped once, to ask the person. "
-                        "Use the session id that BitaBu gave this chat when it started."),
+                        "Use the session id that BitaBu gave this chat when it started. With no files, a task that "
+                        "names none is refused with the files that done tasks with similar words changed, to choose "
+                        "from."),
         "inputSchema": {"type": "object", "properties": {
             "session": {"type": "string", "description": "This chat's session id (given at session start)."},
             "task": {"type": "string", "description": "A spec task key such as checkout/2, or what this chat is "

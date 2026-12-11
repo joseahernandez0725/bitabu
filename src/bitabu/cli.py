@@ -232,6 +232,11 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument("files", nargs="*")
     rl.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""))
     sub.add_parser("claims", help="active chats in this repository and what each one holds")
+    ro = sub.add_parser("routes", help="the files that done tasks with similar words changed: where new work will "
+                                       "likely land")
+    ro.add_argument("words")
+    ro.add_argument("--limit", type=int, default=8)
+    ro.add_argument("--json", action="store_true")
     fr = sub.add_parser("free", help="the open tasks of the spec, with what each would run into right now")
     fr.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""),
                     help="this chat's session, so its own claims do not count")
@@ -374,6 +379,17 @@ def main(argv: list[str] | None = None) -> int:
                     rows = queries.stale_tasks(db, strict=not args.loose)
                     text = queries.format_stale_tasks(rows, args.limit)
                 print(json.dumps(rows, indent=2, ensure_ascii=False) if args.json else text)
+            elif args.cmd == "routes":
+                likely = brief.similar_files(db, queries.search_words(args.words, 10), limit=args.limit)
+                if args.json:
+                    print(json.dumps([{"file": f, "because": b} for f, b in likely], indent=2, ensure_ascii=False))
+                elif not likely:
+                    print(f'No done task with words like "{args.words}" changed a file. If the spec changed, run '
+                          "`bitabu build`.")
+                else:
+                    print(f'Files that done tasks with words like "{args.words}" changed, most likely first '
+                          f"(from the last bitabu build). {queries.NOTE}")
+                    print("\n".join(f"- {f} (like {', '.join(b)})" for f, b in likely))
             elif args.cmd == "free":
                 session = args.session or f"cli-{writer.machine_name()}"
                 rows = queries.free_tasks(db, repo.name, coord.live_claims(repo, exclude=session))

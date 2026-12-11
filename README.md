@@ -353,6 +353,18 @@ while that chat holds `checkout/5`:
   its files: src/report.py
 ```
 
+**A task that names no file yet.** Its brief lists the files that done tasks with similar words changed, and the tasks
+they come from, so the chat can claim them and the board can warn. The words are searched in a Relate full-text index
+on the tasks; the files come from those tasks' `IMPLEMENTED_IN` relationships. `bitabu routes "<words>"` asks the same
+for work that is not in the spec. Nothing is taken for you: the chat or the person chooses. The demo's two open tasks
+name their files, so their briefs show no suggestions; the command does:
+
+```text
+Files that done tasks with words like "daily report totals" changed, most likely first (from the last bitabu build). Paths are relative to the repository root.
+- src/cart.py (like checkout/1)
+- src/payments.py (like checkout/2)
+```
+
 **Verifying.** `bitabu verify` runs the task's verification command (`` verify: `…` `` in its lines in `tasks.md`, or
 the first line of `.bitabu-verify`, committed), then adds what only the graph knows about the files the chat changed:
 docs that mention them and were not updated, a done task whose own lines were not revised, and log errors. It reports
@@ -389,6 +401,7 @@ Only the board stays on one machine: who holds which file right now.
 | `bitabu stage open / status / close` | Stages and their documents |
 | `bitabu claim / release / claims` | The board of parallel chats; `claim <spec>/<n>` takes a task with its brief |
 | `bitabu free [--session <id>]` | The open tasks of the spec, with what each would run into right now |
+| `bitabu routes "<words>"` | The files that done tasks with similar words changed: where new work will likely land |
 | `bitabu verify [task]` | The task's verification command, stale docs and task lines for the changed files, the log |
 | `bitabu hooks install [--agent claude-code\|gemini\|codex]`, `bitabu hook <event>` | The hooks for Claude Code, Gemini CLI or Codex |
 | `bitabu graph --html [file]` | The project as a 3D, 2.5D or 2D view in one offline HTML file (read-only) |
