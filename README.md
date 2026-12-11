@@ -6,7 +6,7 @@
 **Coordinates AI chats, people and agents working in parallel on one project, with a logbook checked against the code.**
 
 Same question, same public repository, 5 runs each: to find the done tasks whose code changed, an agent with BitaBu
-takes 5 turns and 22 seconds, and finds all of them at least as often; without it, 10 turns and 77 seconds
+takes 5 turns and 22 seconds and finds them at least as reliably; without it, 10 turns and 77 seconds
 ([Results](#results)).
 
 **For judges, 60 seconds, nothing to install:** (1) [the demo view](https://joseahernandez0725.github.io/bitabu/demo.html#all),
@@ -312,6 +312,18 @@ for 413 done tasks with code files, their words taken without any file name, the
 before each task); 46.3% when only other specs' tasks count, as for the first task of a new spec. With 5 suggestions,
 42.7% against 20.2%. To repeat it: `python scripts/measure_routes.py <repo>`; details and limits in
 [`docs/measurements/2026-12-10-routes-tomation.md`](docs/measurements/2026-12-10-routes-tomation.md).
+
+**Which open task to take next,** measured on 2026-12-10 with the same method as the table above (5 fresh Claude Code
+chats per copy of the same repository): every chat, with and without BitaBu, named a task that was really open; with
+BitaBu, which answers it with one `free_tasks` call, the chat processed 54% fewer input tokens (228,086 against
+499,360), cost half and took 35 seconds against 59 (medians). Nobody else was working in either copy, so this measures
+the reading saved, not the clashes avoided; details and limits in
+[`docs/measurements/2026-12-10-pick-task-tomation/`](docs/measurements/2026-12-10-pick-task-tomation/README.md).
+
+**In a real chat,** with the plugin installed on Windows and the demo: asked to pick a task, a Claude Code chat called
+`free_tasks` (both open tasks free on this machine), then `search_log`, which found that the receipts had been handed
+over to Sam Rivera on another computer, so it chose the daily report instead and claimed nothing until told to
+([STAGE_39](docs/stages/STAGE_39-real-claude-code-chat.md)). The board sees one machine; the log carries the rest.
 
 ## How it works
 
