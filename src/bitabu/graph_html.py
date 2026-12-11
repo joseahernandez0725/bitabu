@@ -221,7 +221,11 @@ function at(iso){ if(!iso) return ''; const d = new Date(iso), today = new Date(
 const teamTxt = n => n.l + ' · ' + ago(n.team.last) + (n.team.last ? ' (' + at(n.team.last) + ')' : '');
 function shortName(n){ return n.t === 'team' ? n.team.name : n.t === 'stage' ? n.stage.name.replace('STAGE_', 'Stage ')
   : n.t === 'task' ? n.task.key : n.l; }
-const label = n => view === '3d' ? (n.t === 'team' ? teamTxt(n) : n.l) : shortName(n);
+// in 3D a long stage name is cut, or some fifty stages on one ring write over each other; the full name stays in
+// the hover box, the panel and the search
+const CLIP = {stage: 34};
+const clip = n => { const m = CLIP[n.t], s = n.l; return m && s.length > m ? s.slice(0, m - 1).trimEnd() + '…' : s; };
+const label = n => view === '3d' ? (n.t === 'team' ? teamTxt(n) : clip(n)) : shortName(n);
 // 2D is seen from farther away, so its (short) names are drawn twice as tall
 function size2(n, s){ s.textHeight = TH[n.t] * (view === '2d' ? 2 : view === 'cyl' ? 1.6 : 1); const off = rad(n) + s.textHeight * 0.9; s.position.y = isUp(n) ? off : -off; }
 const claimActive = k => k.claim_last && Date.now() - ts(k.claim_last) < ACTIVE;
