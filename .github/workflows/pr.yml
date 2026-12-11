@@ -1,0 +1,62 @@
+name: BitaBu on pull requests
+# One comment per pull request, kept up to date: what the change means for the plan and the log. It never fails the
+# check: a warning, not a lock. `pull_request`, never `pull_request_target` (that one runs the pull request's code
+# with a token that can write); from a fork the token cannot comment, so the text goes to the job summary only.
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  DO_NOT_TRACK: "1"
+
+jobs:
+  comment:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Relate and its official git extension
+        run: |
+          curl -sSfL https://relatedb.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          relate telemetry off
+          relate extension install git-to-graph
+
+      - name: Install BitaBu
+        run: python -m pip install -e .
+
+      - name: What this pull request means for the plan
+        continue-on-error: true
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          bitabu build > /dev/null
+          bitabu pr --base "$BASE" --head "$HEAD" > pr-comment.md
+          cat pr-comment.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment on the pull request
+        if: github.event.pull_request.head.repo.full_name == github.repository && hashFiles('pr-comment.md') != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # the ids go to a file: with pipefail, `gh … | head` can fail when head closes first
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- bitabu -->"))) | .id' > ids.txt
+          id=$(head -n 1 ids.txt)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@pr-comment.md > /dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@pr-comment.md > /dev/null
+          fi

@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import brief, coord, demo, graph_html, hooks, measure, queries, spec_edit, stages, sync, worklog, writer
+from . import brief, coord, demo, graph_html, hooks, measure, queries, review, spec_edit, stages, sync, worklog, writer
 from .build import build, default_graph
 from .relate_client import Relate, RelateError
 
@@ -232,6 +232,11 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument("files", nargs="*")
     rl.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""))
     sub.add_parser("claims", help="active chats in this repository and what each one holds")
+    pr = sub.add_parser("pr", help="what a branch means for the plan, in Markdown: the comment the GitHub Action "
+                                   "keeps on each pull request")
+    pr.add_argument("--base", default="main")
+    pr.add_argument("--head", default="HEAD")
+    pr.add_argument("--json", action="store_true")
     ro = sub.add_parser("routes", help="the files that done tasks with similar words changed: where new work will "
                                        "likely land")
     ro.add_argument("words")
@@ -379,6 +384,9 @@ def main(argv: list[str] | None = None) -> int:
                     rows = queries.stale_tasks(db, strict=not args.loose)
                     text = queries.format_stale_tasks(rows, args.limit)
                 print(json.dumps(rows, indent=2, ensure_ascii=False) if args.json else text)
+            elif args.cmd == "pr":
+                r = review.report(db, repo, args.base, args.head)
+                print(json.dumps(r, indent=2, ensure_ascii=False) if args.json else review.format_markdown(r), end="")
             elif args.cmd == "routes":
                 likely = brief.similar_files(db, queries.search_words(args.words, 10), limit=args.limit)
                 if args.json:

@@ -380,6 +380,10 @@ What the others did reaches you through git, with nothing else to host:
 - **A chat that starts** is told what came in since the last chat on that machine: the new commits, decisions,
   pitfalls, spec changes and hand-overs, the stages closed, and what waits for a person's approval.
 - **To hand work over** to someone else: `bitabu log propose handover "…" --affects <file>`.
+- **On a pull request,** a GitHub Action ([`.github/workflows/pr.yml`](.github/workflows/pr.yml)) builds the graph for
+  it and keeps one comment up to date: the done tasks and docs the change leaves behind, the pitfalls and decisions on
+  its files, the files that usually change with them but are not in it, and who knows them. `bitabu pr --base main`
+  prints the same before you open it. The comment never fails the check.
 - **In the view,** each person and machine is a team (`Sam Rivera @ sam-desktop`) with its stages and its last activity.
 
 The demo has two: Demo Author on `demo-laptop` hands the receipts over to Sam Rivera on `sam-desktop`, who runs a short
@@ -402,6 +406,7 @@ Only the board stays on one machine: who holds which file right now.
 | `bitabu claim / release / claims` | The board of parallel chats; `claim <spec>/<n>` takes a task with its brief |
 | `bitabu free [--session <id>]` | The open tasks of the spec, with what each would run into right now |
 | `bitabu routes "<words>"` | The files that done tasks with similar words changed: where new work will likely land |
+| `bitabu pr [--base <ref>]` | What a branch means for the plan, in Markdown: the comment the GitHub Action keeps on each pull request |
 | `bitabu verify [task]` | The task's verification command, stale docs and task lines for the changed files, the log |
 | `bitabu hooks install [--agent claude-code\|gemini\|codex]`, `bitabu hook <event>` | The hooks for Claude Code, Gemini CLI or Codex |
 | `bitabu graph --html [file]` | The project as a 3D, 2.5D or 2D view in one offline HTML file (read-only) |
@@ -529,6 +534,8 @@ and MCP server.
   which Claude Code uses on Windows.
 - The official `git-to-graph` 0.14 needs glibc 2.39 (Ubuntu 24.04 or newer). On an older Linux, such as Debian 12,
   `bitabu build` says so and builds the same graph with BitaBu's importer.
+- The pull request comment needs GitHub Actions. On a pull request from a fork it goes to the job summary only, since
+  the token there cannot comment.
 
 ## What we got wrong
 
