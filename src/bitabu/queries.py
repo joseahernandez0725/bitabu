@@ -117,6 +117,22 @@ WHERE r.count >= 2
 RETURN o.path AS file, r.count AS times ORDER BY times DESC, file LIMIT $limit
 """
 
+# The one person who changed a file in the window (renames followed, as CONTEXT_PEOPLE), only when two people or more
+# worked in it: with one person in the repository every file would be "known by one person".
+SOLE_KNOWER = """
+MATCH (p:Person)-[:AUTHORED]->(c:Commit) WHERE c.authored_at >= datetime($since)
+WITH count(DISTINCT p) AS active WHERE active >= 2
+MATCH (f:File {path: $path})
+OPTIONAL MATCH (old:File)-[:RENAMED_TO*1..10]->(f)
+WITH f, collect(DISTINCT old) AS olds
+UNWIND [f] + olds AS n
+MATCH (p:Person)-[:AUTHORED]->(c:Commit)-[:TOUCHED]->(n) WHERE c.authored_at >= datetime($since)
+WITH collect(DISTINCT p.name) AS people, count(DISTINCT c) AS commits
+WHERE size(people) = 1
+RETURN people[0] AS name, commits
+"""
+SOLE_DAYS = 180
+
 # The open tasks of the spec and what each would run into now. The board stays a file: its live claims come in as
 # $claims ({file, task, who}, paths in the graph's form) and are compared with each task's routes (the brief's rule) and
 # the files that usually change with them (the brief's "changes with" rule), in the same query.
@@ -164,6 +180,7 @@ def context_for(db: Relate, prefix: str, path: str, limit: int = 8, max_shared: 
         "recent_commits": db.read(CONTEXT_COMMITS, path=p, limit=5),
         "changes_with": db.read(CONTEXT_COUPLED, path=p, limit=5),
         "people": db.read(CONTEXT_PEOPLE, path=p, limit=3),
+        "sole_knower": sole_knower(db, p),
     }
 
 
@@ -206,6 +223,26 @@ def search_log(db: Relate, text: str, type_: str = "", limit: int = 10) -> list[
         out.append(r)
     # "was it already decided?": decisions, pitfalls and hand-overs before stages and spec changes, best first in each
     return sorted(out, key=lambda r: r["type"] in ("stage", "change"))[:limit]
+
+
+def window_start(db: Relate, days: int = SOLE_DAYS) -> str | None:
+    """`days` before the newest commit in the graph: the window does not depend on the day it is asked."""
+    import datetime as _dt
+    rows = db.read("MATCH (c:Commit) RETURN toString(max(c.authored_at)) AS last")
+    last = rows[0]["last"] if rows else None
+    if not last:
+        return None
+    newest = _dt.datetime.fromisoformat(last.replace("Z", "+00:00"))
+    return (newest - _dt.timedelta(days=days)).isoformat()
+
+
+def sole_knower(db: Relate, path: str, since: str | None = None) -> dict | None:
+    """{name, commits} when only one person changed `path` (a stored path) in the window, else None."""
+    since = since or window_start(db)
+    if not since:
+        return None
+    rows = db.read(SOLE_KNOWER, path=path, since=since)
+    return rows[0] if rows else None
 
 
 def free_tasks(db: Relate, prefix: str, claims: list[dict]) -> list[dict]:
@@ -393,6 +430,9 @@ def format_context(ctx: dict, req_text: int = 4, req_chars: int = 260) -> str:
     if ctx.get("people"):
         out.append("\nWho knows it (most commits on it):")
         out += [f"- {p['name']}: {_n(p['commits'], 'commit')}, latest {p['last'][:10]}" for p in ctx["people"]]
+    if ctx.get("sole_knower"):
+        out.append(f"- Only {ctx['sole_knower']['name']} changed it in the last {SOLE_DAYS} days of the history: ask "
+                   "them before a big change, or do it together.")
     return "\n".join(out)
 
 

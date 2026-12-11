@@ -92,6 +92,7 @@ class Brief:
     verify_from: str = ""
     coupled: list[tuple[str, int]] = field(default_factory=list)       # (file, commits together)
     likely: list[tuple[str, list[str]]] = field(default_factory=list)  # (file, done tasks with similar words)
+    sole: list[tuple[str, str]] = field(default_factory=list)          # (route, the one person who changed it)
 
 
 def similar_files(db: Relate, words: list[str], exclude_key: str = "", limit: int = 8,
@@ -145,6 +146,7 @@ def make(repo: Path, graph: Path, key: str) -> Brief:
     read_first: list[dict] = []
     coupled: list[tuple[str, int]] = []
     likely: list[tuple[str, list[str]]] = []
+    sole: list[tuple[str, str]] = []
     if graph.exists():
         try:
             with Relate(graph, read_only=True) as db:
@@ -154,6 +156,11 @@ def make(repo: Path, graph: Path, key: str) -> Brief:
                 in_graph = [queries.stored(repo.name, p) for p in routes]
                 read_first = db.read(ENTRIES, paths=in_graph)
                 coupled = [(queries.rel(r["file"]), r["times"]) for r in db.read(COUPLED, paths=in_graph, limit=8)]
+                since = queries.window_start(db)
+                for f, p in zip(routes, in_graph):
+                    one = queries.sole_knower(db, p, since) if since else None
+                    if one:
+                        sole.append((f, one["name"]))
                 if not routes:         # suggestions with their reason, never routes: the chat or the person chooses
                     words = REQS_MARK.sub("", VERIFY_MARK.sub("", it.block))   # every task has that line
                     likely = similar_files(db, queries.search_words(words, 10), key)
@@ -162,7 +169,7 @@ def make(repo: Path, graph: Path, key: str) -> Brief:
     own = VERIFY_MARK.search(it.block)
     verify, source = (own.group(1).strip(), "the task") if own else (repo_verify(repo), VERIFY_FILE)
     return Brief(key, it.text.strip(), done, it.path, it.block, routes, reqs, read_first,
-                 verify, source if verify else "", coupled, likely)
+                 verify, source if verify else "", coupled, likely, sole)
 
 
 def format_coupled(coupled: list[tuple[str, int]], held: dict[str, list[dict]] | None = None) -> str:
@@ -186,6 +193,9 @@ def format_brief(b: Brief, conflicts: list[dict] | None = None, held: dict[str, 
                    "you will edit")
     if b.coupled:
         out.append(f"  changes with: {format_coupled(b.coupled, held)}")
+    if b.sole:
+        out.append(f"  known by one person: {', '.join(f'{f} ({name})' for f, name in b.sole)} — ask them before a "
+                   "big change")
     out.append("  done when:")
     out += [f"    {k}: {queries._short(t, 160)}" for k, t in b.requirements]
     if not b.done:

@@ -50,10 +50,15 @@ def report(db: Relate, repo: Path, base: str, head: str) -> dict:
     stored = [queries.stored(repo.name, f) for f in files]
     author = specs.git(repo, "log", "-1", "--format=%aN", head).strip()
     people: dict[str, int] = {}
+    sole: list[tuple[str, str]] = []
+    since = queries.window_start(db)
     for f in [f for f in files if _code(f)][:CODE_FILES]:
         for p in db.read(queries.CONTEXT_PEOPLE, path=queries.stored(repo.name, f), limit=3):
             if p["name"] != author:
                 people[p["name"]] = people.get(p["name"], 0) + p["commits"]
+        one = queries.sole_knower(db, queries.stored(repo.name, f), since) if since else None
+        if one and one["name"] != author:
+            sole.append((f, one["name"]))
     return {
         "base": base, "head": head, "commits": len(shas), "files": files,
         "stale_tasks": _kept(queries.stale_tasks(db), shas),
@@ -62,6 +67,7 @@ def report(db: Relate, repo: Path, base: str, head: str) -> dict:
         "coupled": [(queries.rel(r["file"]), r["times"]) for r in db.read(brief.COUPLED, paths=stored, limit=8)]
                    if stored else [],
         "people": sorted(people.items(), key=lambda p: (-p[1], p[0])),
+        "sole": sole,
         "ticked": db.read(TICKED, shas=sorted(shas)) if shas else [],
         "rules": [{"rule": r.rule.name, "items": r.items, "error": r.error}
                   for r in rules.broken(rules.run(db, rules.load(repo)))],
@@ -90,6 +96,8 @@ def format_markdown(r: dict) -> str:
         f"- `{f}` ({n} commits together)" for f, n in r["coupled"]])
     body += _section("Who knows its code files (most commits on them)", [
         f"- {name}: {queries._n(n, 'commit')}" for name, n in r["people"]])
+    body += _section(f"Known by one person (the last {queries.SOLE_DAYS} days of the history)", [
+        f"- Only {name} changed `{f}`: a review from them is worth asking for." for f, name in r.get("sole", [])])
     body += _section("Tasks it ticks", [f"- `{t['task']}` {queries._short(t['title'], 80)}" for t in r["ticked"]])
     body += _section("The team's rules it breaks (.bitabu-rules/)", [
         f"- {b['rule']}: " + (f"could not run ({b['error'][:120]})" if b["error"]

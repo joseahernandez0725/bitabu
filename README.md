@@ -347,6 +347,7 @@ task.
 ```text
 checkout/2 — Card payments in `src/payments.py` [done] (specs/checkout/tasks.md)
   routes:     src/payments.py
+  known by one person: src/payments.py (Demo Author) — ask them before a big change
   done when:
     checkout/2.1: THE payment SHALL charge the cart total once.
     checkout/2.2: THE payment SHALL never store the card number.
@@ -411,6 +412,8 @@ What the others did reaches you through git, with nothing else to host:
 
 The demo has two: Demo Author on `demo-laptop` hands the receipts over to Sam Rivera on `sam-desktop`, who runs a short
 stage of their own (STAGE_02B) while STAGE_02 stays open; `bitabu context src/receipts.py` names them both.
+When only one person changed a file in the last 180 days of the history, `context_for` says so, and so do the brief and
+the pull request comment: ask them before a big change. With a single person in the repository, it stays quiet.
 
 Only the board stays on one machine: who holds which file right now.
 
