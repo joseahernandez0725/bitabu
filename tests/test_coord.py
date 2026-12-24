@@ -83,6 +83,24 @@ class CoordTests(unittest.TestCase):
         held = coord.board(self.repo).claims
         self.assertEqual([(c["file"], c["task"]) for c in held], [("src/job.py", "weekly job")])
 
+    def test_a_folder_covers_the_files_under_it(self):
+        write(self.repo, "src/deep/x.py", "X = 1\n")
+        coord.claim(self.repo, A, "new package", ["core/", "src/deep"])        # core/ does not exist yet
+        self.assertEqual([c["file"] for c in coord.mine(self.repo, A)], ["core/", "src/deep/"])
+        self.assertEqual(coord.holders(self.repo, "core/new.ts", B)[0]["task"], "new package")
+        self.assertEqual(coord.holders(self.repo, "core.py", B), [])
+        self.assertEqual(coord.outside_routes(self.repo, A, "src/deep/y.py"), [])
+        self.assertEqual(coord.outside_routes(self.repo, A, "src/job.py"), ["new package"])
+        coord.claim(self.repo, A, coord.EDIT_LEASE, ["core/new.ts"])            # held already: no second claim
+        self.assertEqual(len(coord.mine(self.repo, A)), 2)
+        self.assertEqual(len(coord.claim(self.repo, B, "other", ["core/new.ts"])), 1)
+        self.assertEqual(len(coord.claim(self.repo, "cccc3333", "all of it", ["src/"])), 1)
+        self.assertEqual(coord.release(self.repo, A, ["src/deep"]), 1)
+        coord.claim(self.repo, A, "later", ["app"])                              # a folder to come, without its /
+        self.assertEqual(coord.holders(self.repo, "app/a.ts", B)[0]["task"], "later")
+        write(self.repo, "app/a.ts", "a\n")
+        self.assertEqual(coord.release(self.repo, A, ["app/"]), 1)
+
     def test_silent_session_stops_holding(self):
         coord.claim(self.repo, A, "old work", ["src/job.py"])
         path = coord.store_path(self.repo)

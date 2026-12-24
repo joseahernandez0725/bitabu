@@ -103,6 +103,7 @@ class WorklogTests(unittest.TestCase):
         short = worklog.format_check(self.wl, self.issues)
         self.assertNotIn("note:", short)
         self.assertIn("1 affects paths followed through git renames", short)
+        self.assertIn("nothing to fix: ", short)
         self.assertIn("1 citations in closed stage snapshots", short)
         verbose = worklog.format_check(self.wl, self.issues, verbose=True)
         self.assertIn("note: 2026-11-01-box-first-try: affects src/old_name.py -> renamed to src/new_name.py", verbose)

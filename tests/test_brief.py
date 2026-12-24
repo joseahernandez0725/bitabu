@@ -53,6 +53,19 @@ class BriefTests(GraphCase):
         self.assertEqual((b.verify, b.verify_from), ("pytest tests/test_x.py", "the task"))
         self.assertEqual(b.routes, ["src/reminder.py"])                     # the command's path is no route
 
+    def test_a_task_that_names_what_does_not_exist_yet(self):
+        path = "specs/reminders/tasks.md"
+        tasks = (self.repo / path).read_text(encoding="utf-8")
+        write(self.repo, path, tasks.replace("1.2 Quiet hours", "1.2 Quiet hours in `core/`"))
+        self.assertIn(f"{A} takes reminders/1.2 and holds core/\n",
+                      brief.take(self.repo, self.graph, A, "reminders/1.2", []))
+        self.assertIsNone(self.hook("pre-edit", A, "core/hours.py"))
+        write(self.repo, "core/hours.py", "NIGHT = 22\n")
+        checks = brief.verify(self.repo, self.graph, ["reminders/1.2"], ["core/"])
+        self.assertTrue(any("reminders/1.2 is still unticked" in c.text for c in checks))
+        write(self.repo, path, tasks.replace("1.2 Quiet hours", "1.2 Quiet hours in `core/` and `core/new.py`"))
+        self.assertEqual(brief.make(self.repo, self.graph, "reminders/1.2").routes, ["core/new.py"])  # a file wins
+
     def test_take_a_task_and_edit_outside_it(self):
         text = brief.take(self.repo, self.graph, A, "reminders/1.1", [])
         self.assertIn(f"{A} takes reminders/1.1 and holds src/reminder.py", text)

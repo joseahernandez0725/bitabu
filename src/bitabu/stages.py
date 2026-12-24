@@ -8,13 +8,12 @@ Closing takes two passes of the same command, so the person always reviews:
 """
 from __future__ import annotations
 
-import datetime as _dt
 import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import worklog, writer
+from . import coord, worklog, writer
 
 STAGES_DOCS = "docs/stages"
 # an entry id, not a dated file name inside a path ("docs/measurements/2026-12-01-sample.md")
@@ -22,7 +21,7 @@ ID_IN_TEXT = re.compile(r"(?<![/\w-])\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9\-]*[a-z0-
 PATH_IN_TEXT = re.compile(r"`([\w.\-]+(?:/[\w.\-]+)+)`")
 DRAFT_MARK = "<!-- draft:"
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"   # git's empty tree: the base when the opening is the first commit
-TITLE_MAX = 100
+TITLE_MAX = 60
 
 
 def git(repo: Path, *args: str) -> str:
@@ -44,6 +43,21 @@ def doc_path(repo: Path, stage: str) -> Path | None:
     return hits[0] if hits else None
 
 
+def stages_on_branches(repo: Path) -> dict[str, str]:
+    """Stages with an entry on any branch git knows here: name -> a branch that has it. Nothing is fetched."""
+    found: dict[str, str] = {}
+    for path, branch in worklog.branch_files(repo, f"{worklog.WORKLOG_DIR}/stages").items():
+        m = worklog.STAGE_ID.match(Path(path).stem)
+        if m:
+            found.setdefault(m.group(2).upper().replace("-", "_"), branch)
+    return found
+
+
+def next_free(used: set[str]) -> str:
+    numbers = [int(m.group()) for m in (re.search(r"\d{2}", s) for s in used) if m]
+    return f"STAGE_{max(numbers, default=0) + 1:02d}"
+
+
 # --------------------------------------------------------------------------- open
 def open_stage(repo: Path, stage: str, goal: str, today: str | None = None) -> writer.Written:
     repo = repo.resolve()
@@ -54,13 +68,17 @@ def open_stage(repo: Path, stage: str, goal: str, today: str | None = None) -> w
         raise writer.LogError(f"{stage} is already closed; open the next one")
     if opening(wl, stage):
         raise writer.LogError(f"{stage} is already open")
-    still = writer.open_stage(wl)
-    if still:
+    still = next((e.stage for e in writer.open_stages(wl) if e.machine == writer.machine_name()), "")
+    if still:                                # another machine's open stage is its own business
         raise writer.LogError(f"{still} is still open; close it first (bitabu stage close {still})")
+    elsewhere = stages_on_branches(repo)
+    if stage in elsewhere:
+        raise writer.LogError(f"{stage} is already used on {elsewhere[stage]}; the next free number is "
+                              f"{next_free(set(elsewhere) | {e.stage for e in wl.entries.values()})}")
     goal = " ".join(goal.split())
     if not goal:
         raise writer.LogError("say in one line what the stage is for")
-    date = today or _dt.date.today().isoformat()
+    date = today or writer.today_utc()
     slug = writer.slugify(goal, words=4)
     entry_id = f"{date}-{writer.machine_name()}-{stage.lower().replace('_', '-')}-{slug}"
     rel = f"{worklog.WORKLOG_DIR}/stages/{entry_id}.md"
@@ -110,7 +128,7 @@ def stage_title(goal: str) -> str:
         return title
     head = title[:TITLE_MAX]
     cut = max(head.rfind(": "), head.rfind(", "))
-    return head[:cut] if cut >= 30 else head.rsplit(" ", 1)[0].rstrip(",:") + " …"
+    return head[:cut] if cut >= 15 else head.rsplit(" ", 1)[0].rstrip(",:") + " …"
 
 
 def draft(repo: Path, wl: worklog.Worklog, stage: str, today: str) -> str:
@@ -163,7 +181,14 @@ def draft(repo: Path, wl: worklog.Worklog, stage: str, today: str) -> str:
     return "\n".join(out)
 
 
-def verify_doc(repo: Path, wl: worklog.Worklog, text: str) -> list[str]:
+def stage_folders(repo: Path, wl: worklog.Worklog, stage: str) -> set[str]:
+    """The folders of the files the stage touched, and the folders above them: a document may name a path from there."""
+    op = opening(wl, stage)
+    return {parent.as_posix() for f in (git_facts(repo, op).files if op else []) for parent in Path(f).parents
+            if parent.as_posix() != "."}
+
+
+def verify_doc(repo: Path, wl: worklog.Worklog, text: str, stage: str = "") -> list[str]:
     problems = []
     if DRAFT_MARK in text:
         problems.append("the document is still a draft (remove the draft line once you reviewed it)")
@@ -174,10 +199,15 @@ def verify_doc(repo: Path, wl: worklog.Worklog, text: str) -> list[str]:
             problems.append(f"cites {entry_id}, which is not in the log")
     files = worklog.tracked_files(repo, include_untracked=True)
     moves = worklog.rename_map(repo)
-    for p in sorted(set(PATH_IN_TEXT.findall(text))):
-        looks_like_file = re.search(r"\.[A-Za-z][A-Za-z0-9]{0,6}$", p)  # not a spec key like reminders/1.2
-        if looks_like_file and p not in files and moves.get(p) not in files:
-            problems.append(f"mentions `{p}`, which does not exist")
+    missing = [p for p in sorted(set(PATH_IN_TEXT.findall(text)))
+               if re.search(r"\.[A-Za-z][A-Za-z0-9]{0,6}$", p)          # not a spec key like reminders/1.2
+               and p not in files and moves.get(p) not in files]
+    if missing:                              # written from a folder of the stage, or still on another branch
+        folders = stage_folders(repo, wl, stage)
+        missing = [p for p in missing if not any(f"{d}/{p}" in files for d in folders)]
+    if missing:
+        elsewhere = worklog.branch_files(repo)
+        problems += [f"mentions `{p}`, which does not exist" for p in missing if p not in elsewhere]
     return problems
 
 
@@ -189,6 +219,8 @@ class CloseResult:
     drafted: bool                 # True: draft written, review it and run again
     entry: str = ""
     problems: list[str] = field(default_factory=list)
+    opened_by: str = ""           # the machine that opened it, when it is not this one
+    released: int = 0             # claims taken during the stage, let go when it closed
 
 
 def close_stage(repo: Path, stage: str = "", today: str | None = None) -> CloseResult:
@@ -202,6 +234,7 @@ def close_stage(repo: Path, stage: str = "", today: str | None = None) -> CloseR
     op = opening(wl, stage)
     if not op:
         raise writer.LogError(f"{stage} was never opened")
+    other = op.machine if op.machine != writer.machine_name() else ""
     proposed = sorted(e.id for e in stage_entries(wl, stage) if e.status == "proposed" and wl.current(e.id))
     if proposed:
         raise writer.LogError(f"{stage} has {len(proposed)} proposed entries; confirm or supersede them first: "
@@ -209,7 +242,7 @@ def close_stage(repo: Path, stage: str = "", today: str | None = None) -> CloseR
     errors = [str(i) for i in wl.errors]
     if errors:
         raise writer.LogError("the log has errors; run `bitabu log check`: " + "; ".join(errors[:3]))
-    date = today or _dt.date.today().isoformat()
+    date = today or writer.today_utc()
 
     existing = doc_path(repo, stage)
     if existing is None:
@@ -218,18 +251,37 @@ def close_stage(repo: Path, stage: str = "", today: str | None = None) -> CloseR
         target.parent.mkdir(parents=True, exist_ok=True)
         with open(target, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(draft(repo, wl, stage, date))
-        return CloseResult(stage, target.relative_to(repo).as_posix(), drafted=True)
+        return CloseResult(stage, target.relative_to(repo).as_posix(), drafted=True, opened_by=other)
 
     rel = existing.relative_to(repo).as_posix()
-    problems = verify_doc(repo, wl, existing.read_text(encoding="utf-8"))
+    problems = verify_doc(repo, wl, existing.read_text(encoding="utf-8"), stage)
     if problems:
-        return CloseResult(stage, rel, drafted=False, problems=problems)
+        return CloseResult(stage, rel, drafted=False, problems=problems, opened_by=other)
     entry_id = f"{date}-{writer.machine_name()}-{stage.lower().replace('_', '-')}-closed"
     path = f"{worklog.WORKLOG_DIR}/stages/{entry_id}.md"
     with open(repo / path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(writer.render("stage", entry_id, "closed", stage, [rel], op.id,
                                f"{stage} closed on {date}.\nSnapshot: {rel}"))
-    return CloseResult(stage, rel, drafted=False, entry=entry_id)
+    return CloseResult(stage, rel, drafted=False, entry=entry_id, opened_by=other,
+                       released=coord.release_stage(repo, stage))
+
+
+def commit_close(repo: Path, result: CloseResult) -> tuple[str, int]:
+    """Commit what closing the stage wrote: its document and its log entries, nothing else. Returns the commit and how
+    many other changes are still uncommitted."""
+    repo = repo.resolve()
+    wl = worklog.load(repo)
+    paths = [result.doc] + sorted(e.path for e in stage_entries(wl, result.stage))
+    goal = opening(wl, result.stage).body.split(":", 1)[-1].strip()
+    for args in (["add", "--", *paths],
+                 ["commit", "-q", "-m", f"Close {result.stage} with bitabu stage close: {goal}", "--", *paths]):
+        p = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        if p.returncode != 0:
+            raise writer.LogError(f"{result.stage} is closed, but git did not commit it: "
+                                  + ((p.stderr or p.stdout).strip() or f"git {args[0]} failed"))
+    left = [l for l in git(repo, "status", "--porcelain").splitlines() if l.strip()]
+    return git(repo, "rev-parse", "--short", "HEAD").strip(), len(left)
 
 
 def last_closed(repo: Path, wl: worklog.Worklog) -> str:
@@ -261,5 +313,7 @@ def status(repo: Path) -> str:
              f"{len(facts.commits)} commits, {len(facts.files)} files since it opened",
              f"  waiting for approval: {len(proposed)}"]
     lines += [f"    - {p}" for p in proposed]
+    lines += [f"  also open: {e.stage}, on {e.machine or 'another machine'}" for e in writer.open_stages(wl)
+              if e.stage != stage]
     lines.append("  ready to close" if not proposed else "  not ready to close: confirm or supersede the proposed entries")
     return "\n".join(lines)

@@ -110,7 +110,8 @@ def summary(repo: Path, graph: Path | None = None, max_commits: int = 6, since: 
     closed = [e for e in new if e.type == "stage" and e.status == "closed"]
     if closed:
         out.append(f"- stages closed: {', '.join(sorted(e.stage for e in closed))}")
-    out.append(f"- open stage: {stage or 'none'}")
+    others = [f"{e.stage} (on {e.machine or 'another machine'})" for e in writer.open_stages(wl) if e.stage != stage]
+    out.append(f"- open stage: {stage or 'none'}" + (f"; also open: {', '.join(others)}" if others else ""))
     if pending:
         out.append(f"- waiting for the person's approval: {len(pending)} ({', '.join(e.id for e in pending[:3])}"
                    + (", …" if len(pending) > 3 else "") + ")")

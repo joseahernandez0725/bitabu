@@ -150,7 +150,7 @@ def collect(repo: Path, graph: Path, now: float | None = None) -> dict:
         entries = [{"type": a["type"], "title": a["title"], "id": a["id"]} for a in affects
                    if rel(a["file"]) in files]
         docs = [rel(d) for d, r in stale_docs.items() if any(rel(f["file"]) in files for f in r["files"])]
-        holder = next((claims[f] for f in files if f in claims), None)
+        holder = next((c for f in files for held, c in claims.items() if coord.covers(held, f)), None)
         holder_session = board["sessions"].get(holder["session"], {}) if holder else {}
         task_rows.append({"key": key, "title": t["title"], "status": status, "stale_since": since, "files": files,
                           "entries": _unique(entries), "stale_docs": sorted(set(docs)),

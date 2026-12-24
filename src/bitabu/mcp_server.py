@@ -87,7 +87,8 @@ TOOLS = [
             "task": {"type": "string", "description": "A spec task key such as checkout/2, or what this chat is "
                                                       "doing in a few words."},
             "files": {"type": "array", "items": {"type": "string"},
-                      "description": "Repo-relative paths: needed with a few words; added to a task's routes."}},
+                      "description": "Repo-relative paths, or a folder such as core/ for every file under it: "
+                                     "needed with a few words; added to a task's routes."}},
             "required": ["task"]},
     },
     {
@@ -228,7 +229,7 @@ class Server:
             return brief.format_reverify(brief.reverify_stale(self.repo, self.graph, int(args.get("limit", 5))))[0]
         with Relate(self.graph, read_only=True) as db:
             if name == "context_for":
-                return queries.format_context(queries.context_for(db, self.repo.name, args["path"]))
+                return queries.format_context(brief.context(db, self.repo, args["path"]))
             if name == "stale_tasks":
                 rows = queries.stale_tasks(db, strict=not args.get("loose", False))
                 return queries.format_stale_tasks(rows, int(args.get("limit", 20)))

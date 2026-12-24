@@ -78,16 +78,29 @@ def stage_command(repo: Path, args) -> int:
             print(f"opened {w.stage}\n  {w.path}")
         else:
             r = stages.close_stage(repo, args.name)
+            if r.opened_by:
+                print(f"note: {r.stage} was opened on {r.opened_by}, not on this machine")
             if r.drafted:
                 print(f"draft written: {r.doc}\n  review it, fill in what only you know, remove the draft line,"
                       f"\n  then run `bitabu stage close` again to close {r.stage}.")
+                if args.commit:
+                    print("  nothing committed: the stage is not closed yet")
+                    return 1
             elif r.problems:
                 print(f"{r.stage} not closed; {r.doc} needs:")
                 print("\n".join(f"  - {p}" for p in r.problems))
+                if any("which does not exist" in p for p in r.problems):
+                    print("  a file of another repository is written with its name: `other-repo:src/file.py`")
                 return 1
             else:
-                print(f"closed {r.stage}\n  snapshot: {r.doc}\n  entry: {r.entry}"
-                      "\n  commit both together; then open the next stage.")
+                print(f"closed {r.stage}\n  snapshot: {r.doc}\n  entry: {r.entry}")
+                if r.released:
+                    print(f"  released {r.released} claim{'' if r.released == 1 else 's'} taken during the stage")
+                if args.commit:
+                    sha, left = stages.commit_close(repo, r)
+                    print(f"  committed {sha}" + (f"; {left} other uncommitted changes were left out" if left else ""))
+                else:
+                    print("  commit both together; then open the next stage.")
     except writer.LogError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
@@ -225,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     cl = sub.add_parser("claim", help="take a spec task (its routes and brief) or files for a named task "
                                       "(a warning for other chats, not a lock)")
     cl.add_argument("task", help="a spec task key such as checkout/2, or a few words")
-    cl.add_argument("files", nargs="*", help="files to hold (needed with a name; added to a task's routes)")
+    cl.add_argument("files", nargs="*", help="files or folders to hold (needed with a name; added to a task's routes)")
     cl.add_argument("--session", default=os.environ.get("BITABU_SESSION", ""))
     vf = sub.add_parser("verify", help="check the task(s) this session took: their command, stale docs and "
                                        "task lines, the log; exits 1 on a failure")
@@ -282,6 +295,8 @@ def main(argv: list[str] | None = None) -> int:
     so.add_argument("goal", help="one line: what the stage is for")
     sc = ssub.add_parser("close", help="1st run: draft the stage document; 2nd run: check it and close")
     sc.add_argument("name", nargs="?", default="", help="default: the open stage")
+    sc.add_argument("--commit", action="store_true",
+                    help="commit the stage's document and log entries once it closes; exits 1 if it does not close")
     ssub.add_parser("status", help="the open stage and whether it is ready to close")
     sub.add_parser("mcp", help="serve the tools over MCP stdio (for any agent)")
     q = sub.add_parser("query", help="run a read-only Cypher query")
@@ -421,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
                 rows = queries.free_tasks(db, repo.name, coord.live_claims(repo, exclude=session))
                 print(json.dumps(rows, indent=2, ensure_ascii=False) if args.json else queries.format_free_tasks(rows))
             elif args.cmd == "context":
-                ctx = queries.context_for(db, repo.name, args.path)
+                ctx = brief.context(db, repo, args.path)
                 print(json.dumps(ctx, indent=2, ensure_ascii=False) if args.json else queries.format_context(ctx))
             else:
                 for row in db.read(STATS if args.cmd == "stats" else args.statement):

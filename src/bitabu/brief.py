@@ -25,6 +25,7 @@ VERIFY_FILE = ".bitabu-verify"
 VERIFY_MARK = re.compile(r"\bverify:\s*`([^`]+)`", re.I)
 REQS_MARK = re.compile(r"_Requirements?:[^_\n]*_?", re.I)
 TASK_KEY = re.compile(r"^[\w.-]+(?:/[\w.-]+)*/\d+[A-Za-z]?(?:\.\d+)*$")
+BACKTICKED_FOLDER = re.compile(r"`((?:[\w.-]+/)+)`")
 BACKTICKED_PATH = re.compile(r"`([\w./-]+\.\w+)`")
 VERIFY_TIMEOUT = 15 * 60
 OUTPUT_TAIL = 20          # lines of a failed command's output shown
@@ -141,8 +142,11 @@ def make(repo: Path, graph: Path, key: str) -> Brief:
         except writer.LogError:
             reqs.append((f"{spec}/{ref}", "(not found in requirements.md)"))
     # paths the task names (a new file is not in the graph yet); not the ones inside its verify command
-    named = [writer.normalize_path(p) for p in BACKTICKED_PATH.findall(VERIFY_MARK.sub("", it.block))]
+    own_text = VERIFY_MARK.sub("", it.block)
+    named = [writer.normalize_path(p) for p in BACKTICKED_PATH.findall(own_text)]
     routes = list(dict.fromkeys(p for p in named if "/" in p or (repo / p).is_file()))
+    # a folder it names is a route only when it names no file: a whole folder is a wide thing to hold
+    folders = list(dict.fromkeys(writer.normalize_path(p) for p in BACKTICKED_FOLDER.findall(own_text)))
     read_first: list[dict] = []
     coupled: list[tuple[str, int]] = []
     likely: list[tuple[str, list[str]]] = []
@@ -152,7 +156,7 @@ def make(repo: Path, graph: Path, key: str) -> Brief:
             with Relate(graph, read_only=True) as db:
                 stored = db.read(ROUTES, key=key)
                 paths = [p for p in (stored[0]["paths"] if stored else []) if p]
-                routes = list(dict.fromkeys(routes + [queries.rel(p) for p in paths]))
+                routes = list(dict.fromkeys(routes + [queries.rel(p) for p in paths])) or folders
                 in_graph = [queries.stored(repo.name, p) for p in routes]
                 read_first = db.read(ENTRIES, paths=in_graph)
                 coupled = [(queries.rel(r["file"]), r["times"]) for r in db.read(COUPLED, paths=in_graph, limit=8)]
@@ -166,6 +170,7 @@ def make(repo: Path, graph: Path, key: str) -> Brief:
                     likely = similar_files(db, queries.search_words(words, 10), key)
         except RelateError:
             pass                       # the brief still has what tasks.md says
+    routes = routes or folders
     own = VERIFY_MARK.search(it.block)
     verify, source = (own.group(1).strip(), "the task") if own else (repo_verify(repo), VERIFY_FILE)
     return Brief(key, it.text.strip(), done, it.path, it.block, routes, reqs, read_first,
@@ -219,6 +224,7 @@ def take(repo: Path, graph: Path, session: str, task: str, files: list[str]) -> 
     """Claim for a chat: a spec task key takes the task's routes (plus `files`) and answers with its brief;
     anything else is a task named in a few words and needs its files."""
     from . import coord
+    stage = writer.open_stage(worklog.load(repo)) or ""
     b, note = None, ""
     if is_task_key(task):
         try:
@@ -232,7 +238,7 @@ def take(repo: Path, graph: Path, session: str, task: str, files: list[str]) -> 
             likely = likely_files(repo, graph, task)
             hint = f"; done tasks with similar words changed {format_likely(likely)}" if likely else ""
             raise writer.LogError("give the files, or a spec task key such as checkout/2 to take its routes" + hint)
-        conflicts = coord.claim(repo, session, task, files)
+        conflicts = coord.claim(repo, session, task, files, stage=stage)
         text = f"{session} holds {', '.join(files)} for: {task}{note}"
         return "\n".join([text] + [f"  WARNING: {coord.warning([c])}" for c in conflicts])
     take_files = list(dict.fromkeys(b.routes + [writer.normalize_path(f) for f in files]))
@@ -240,9 +246,27 @@ def take(repo: Path, graph: Path, session: str, task: str, files: list[str]) -> 
         hint = (f"; done tasks with similar words changed {format_likely(b.likely)}: choose the ones you will edit"
                 if b.likely else "")
         raise writer.LogError(f"{task} names no file in {b.tasks_file}: give the files it will touch{hint}")
-    conflicts = coord.claim(repo, session, b.key, take_files, b.title, coupled=b.coupled)
+    conflicts = coord.claim(repo, session, b.key, take_files, b.title, coupled=b.coupled, stage=stage)
     held = {f: coord.holders(repo, f, session) for f, _ in b.coupled}     # a warning, never a stop
     return f"{session} takes {b.key} and holds {', '.join(take_files)}\n" + format_brief(b, conflicts, held)
+
+
+# --------------------------------------------------------------------------- context
+def context(db: Relate, repo: Path, path: str) -> dict:
+    """context_for, plus what the graph does not have yet: commits on the file made or merged after the last build
+    and, for a file the graph does not know, the log's entries in force. Nothing is built here."""
+    repo = repo.resolve()
+    ctx = queries.context_for(db, repo.name, path)
+    file = queries.rel(ctx["file"])
+    log = subprocess.run(["git", "-C", str(repo), "log", "--no-merges", "-20", "--format=%H%x1f%aI%x1f%s", "--", file],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+    commits = [dict(zip(("sha", "date", "subject"), line.split("\x1f", 2))) for line in log.splitlines()]
+    have = {r["sha"] for r in db.read(queries.HAS_COMMITS, shas=[c["sha"] for c in commits])} if commits else set()
+    ctx["newer_commits"] = [c for c in commits if c["sha"] not in have][:5]
+    if not ctx["known"]:
+        ctx["entries"] = [{"id": e.id, "type": e.type, "status": e.status, "text": e.body}
+                          for e in worklog.in_force(repo, file)]
+    return ctx
 
 
 # --------------------------------------------------------------------------- verify
@@ -300,6 +324,7 @@ def run_command(repo: Path, command: str) -> Check:
 
 def verify(repo: Path, graph: Path, tasks: list[str], files: list[str], run=run_command) -> list[Check]:
     """Check the work of a chat: its tasks' commands, then what BitaBu knows about the files it changed."""
+    from . import coord
     checks: list[Check] = []
     briefs = []
     for key in tasks:
@@ -314,7 +339,7 @@ def verify(repo: Path, graph: Path, tasks: list[str], files: list[str], run=run_
     checks += [run(repo, c) for c in commands]
 
     changed = set(changed_files(repo))
-    touched = sorted(f for f in (files or changed) if f in changed)
+    touched = sorted(f for f in changed if not files or any(coord.covers(held, f) for held in files))
     if graph.exists() and touched:
         try:
             with Relate(graph, read_only=True) as db:
@@ -327,7 +352,7 @@ def verify(repo: Path, graph: Path, tasks: list[str], files: list[str], run=run_
         except RelateError as exc:
             checks.append(Check("check", f"could not read the graph ({exc}); run `bitabu build`"))
     for b in briefs:
-        mine = [f for f in b.routes if f in changed]
+        mine = sorted(f for f in changed if any(coord.covers(r, f) for r in b.routes))
         if not mine:
             continue
         if not b.done:

@@ -509,8 +509,8 @@ Only the board stays on one machine: who holds which file right now.
 | `bitabu sync [--peek] [--session <id>]` | What changed since the last chat on this machine; with a session id, that chat's start summary plus what arrived since |
 | `bitabu spec show / propose / pending / apply / reject` | Read and change the wording of a requirement or task |
 | `bitabu log check / list / search / propose / pending / confirm` | The log (alias `bitacora`); `check` exits 1 on errors; `search` finds entries by their words |
-| `bitabu stage open / status / close` | Stages and their documents |
-| `bitabu claim / release / claims` | The board of parallel chats; `claim <spec>/<n>` takes a task with its brief |
+| `bitabu stage open / status / close [--commit]` | Stages and their documents, one open per machine; `open` refuses a number used on any branch fetched here; `close --commit` commits the document and the log entries only if the stage closed |
+| `bitabu claim / release / claims` | The board of parallel chats; `claim <spec>/<n>` takes a task with its brief; a folder (`core/`) covers every file under it |
 | `bitabu free [--session <id>]` | The open tasks of the spec, with what each would run into right now |
 | `bitabu routes "<words>"` | The files that done tasks with similar words changed: where new work will likely land |
 | `bitabu pr [--base <ref>]` | What a branch means for the plan, in Markdown: the comment the GitHub Action keeps on each pull request |

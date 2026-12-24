@@ -147,8 +147,10 @@ OPTIONAL MATCH (x:File)-[r:CO_CHANGED]-(o:File)
 WITH t, own, collect(DISTINCT o.path) AS near
 RETURN t.key AS task, t.title AS title, own AS files,
        [c IN $claims WHERE c.task = t.key] AS taken,
-       [c IN $claims WHERE c.file IN own AND c.task <> t.key] AS held,
-       [c IN $claims WHERE c.file IN near AND c.task <> t.key] AS held_near
+       [c IN $claims WHERE any(p IN own WHERE p = c.file OR p STARTS WITH c.under)
+                         AND c.task <> t.key] AS held,
+       [c IN $claims WHERE any(p IN near WHERE p = c.file OR p STARTS WITH c.under)
+                         AND c.task <> t.key] AS held_near
 """
 
 
@@ -166,6 +168,9 @@ def stored(prefix: str, path: str) -> str:
         path = path[2:]
     path = path.lstrip("/")
     return path if path.startswith(prefix + "/") else f"{prefix}/{path}"
+
+
+HAS_COMMITS = "MATCH (c:Commit) WHERE c.sha IN $shas RETURN c.sha AS sha"
 
 
 def context_for(db: Relate, prefix: str, path: str, limit: int = 8, max_shared: int = 3) -> dict:
@@ -248,7 +253,7 @@ def sole_knower(db: Relate, path: str, since: str | None = None) -> dict | None:
 def free_tasks(db: Relate, prefix: str, claims: list[dict]) -> list[dict]:
     """The open tasks with what each would run into now, those with nothing in the way first. `claims` is the board's
     live claims ({file, task, who}, repo-relative paths); the answer is repo-relative too."""
-    claims = [dict(c, file=stored(prefix, c["file"])) for c in claims]
+    claims = [dict(c, file=stored(prefix, c["file"]), under=stored(prefix, c["file"]).rstrip("/") + "/") for c in claims]
     rows = db.read(FREE_TASKS, claims=claims)
     for r in rows:
         r["files"] = sorted(rel(p) for p in r["files"])
@@ -389,9 +394,15 @@ def format_stale_docs(rows: list[dict], limit: int = 15) -> str:
 
 
 def format_context(ctx: dict, req_text: int = 4, req_chars: int = 260) -> str:
-    if not ctx["known"]:
+    newer = ctx.get("newer_commits") or []
+    if not ctx["known"] and not newer and not ctx["entries"]:
         return f"{rel(ctx['file'])}: not in the graph (new file, or run `bitabu build`)."
     out = [f"Context for {rel(ctx['file'])}. {NOTE}"]
+    if not ctx["known"]:
+        out.append("\nNot in the graph yet: this comes from git and the log. Run `bitabu build` for its tasks and docs.")
+    if newer:
+        out.append("\nCommits on it that the graph does not have yet (run `bitabu build`):")
+        out += [f"- {_commit(c)}" for c in newer]
     for kind, heading in (("pitfall", "Pitfalls (read before editing):"), ("decision", "Decisions in force:")):
         rows = [e for e in ctx.get("entries", []) if e["type"] == kind]
         if rows:

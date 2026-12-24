@@ -25,7 +25,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import coord, sync
+from . import coord, sync, worklog
 
 AGENTS = ("claude-code", "gemini", "codex")
 EDIT_TOOLS = "Edit|Write|MultiEdit|NotebookEdit"
@@ -158,16 +158,6 @@ def handle(event: str, payload: dict) -> dict | None:
     return None
 
 
-def in_force(root: Path, rel: str) -> list:
-    """Pitfalls and decisions in force on a file, read from the log (a hook never opens the graph), following the
-    renames git saw since the entry was written."""
-    from . import worklog
-    wl = worklog.load(root)
-    return [e for e in sorted(wl.entries.values(), key=lambda e: (e.type != "pitfall", e.id))
-            if e.type in ("pitfall", "decision") and wl.current(e.id)
-            and rel in {wl.resolve(a) for a in e.affects}]
-
-
 def pre_edit(root: Path, session: str, rel: str) -> dict | None:
     """Stop an edit once, with every reason at once: another chat holds the file, it is outside the task this chat
     took, or pitfalls and decisions are in force on it that this chat was not shown yet."""
@@ -189,7 +179,7 @@ def pre_edit(root: Path, session: str, rel: str) -> dict | None:
         else:
             notes.append(f"{rel} is outside the task this chat took; edited after the warning.")
     if not coord.shown(root, session, rel):
-        entries = in_force(root, rel)
+        entries = worklog.in_force(root, rel)      # from the log: a hook never opens the graph
         if entries:
             coord.mark_shown(root, session, rel)
             reasons.append(coord.in_force_message(rel, entries))
