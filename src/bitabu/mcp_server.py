@@ -10,7 +10,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, brief, coord, hooks, queries, spec_edit, sync, writer
+from . import __version__, brief, coord, hooks, queries, spec_edit, sync, whatif, writer
 from .relate_client import Relate, RelateError
 
 PROTOCOL = "2025-06-18"
@@ -56,6 +56,15 @@ TOOLS = [
         "description": ("Docs (design, steering, ADRs, READMEs, guides) that mention code files changed after the "
                         "doc was last edited, ranked by how many later changes they missed."),
         "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 15}}},
+    },
+    {
+        "name": "what_if",
+        "description": ("Before committing: the done tasks and docs that the changes in this checkout would leave stale, "
+                        "so their wording is revised in the same commit. With `files`, asks about editing those files "
+                        "instead, before touching them. Nothing is written."),
+        "inputSchema": {"type": "object", "properties": {
+            "files": {"type": "array", "items": {"type": "string"},
+                      "description": "Repo-relative paths; default: what is changed since the last commit."}}},
     },
     {
         "name": "propose_decision",
@@ -227,6 +236,8 @@ class Server:
             return f"No graph at {self.graph}. Run `bitabu build` in {self.repo}."
         if name == "stale_tasks" and args.get("rerun"):
             return brief.format_reverify(brief.reverify_stale(self.repo, self.graph, int(args.get("limit", 5))))[0]
+        if name == "what_if":
+            return whatif.format_whatif(whatif.whatif(self.repo, self.graph, list(args.get("files") or [])))
         with Relate(self.graph, read_only=True) as db:
             if name == "context_for":
                 return queries.format_context(brief.context(db, self.repo, args["path"]))

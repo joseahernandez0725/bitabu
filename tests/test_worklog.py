@@ -205,5 +205,46 @@ class WhoKnowsTests(unittest.TestCase):
         self.assertIn(f"[{M}-not-committed (proposed, not approved yet)]", text)
 
 
+class ContradictionTests(unittest.TestCase):
+    """Notes that still say what a decision replaced."""
+
+    def warnings(self, notes: dict[str, str], new_status: str = "confirmed") -> list[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "notes"
+            repo.mkdir()
+            git(repo, "init", "-q", "-b", "main")
+            for path, text in [
+                entry("stage", "stage-01", "open", "STAGE_01"),
+                entry("decision", "one-stage", "confirmed", "STAGE_01",
+                      body="Only one stage may be open per repository at any time.\n\nWhy: simple to follow."),
+                entry("decision", "per-machine", new_status, "STAGE_01", (), f"{M}-one-stage",
+                      body="Each machine may have its own open stage.\n\nWhy: two machines blocked each other."),
+                *notes.items(),
+            ]:
+                write(repo, path, text)
+            git(repo, "add", "-A")
+            git(repo, "commit", "-qm", "notes")
+            wl, issues = worklog.check(repo)
+            self.assertEqual(wl.errors, [])
+            return [f"{i.level} {i.entry}" for i in issues]
+
+    def test_a_note_that_says_the_old_thing(self):
+        text = "# Rules\n\n- Run the tests.\n- Only one stage may be open\n  per repository at a time.\n"
+        self.assertEqual(self.warnings({"CLAUDE.md": text}), ["warning CLAUDE.md:4"])
+
+    def test_notes_that_are_right(self):
+        self.assertEqual(self.warnings({
+            "AGENTS.md": "Each machine may have one open stage per repository.\n",
+            "README.md": "Only one stage could be open per repository at any time before December.\n",
+            "docs/a.md": "The repository has one open issue. A stage is a unit of work.\n",
+            "docs/b.md": "```text\nOnly one stage may be open per repository at any time.\n```\n",
+            "docs/stages/STAGE_01-x.md": "Only one stage may be open per repository at any time.\n",
+        }), [])
+
+    def test_a_proposal_replaces_nothing_yet(self):
+        self.assertEqual(self.warnings({"CLAUDE.md": "Only one stage may be open per repository at any time.\n"},
+                                       new_status="proposed"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

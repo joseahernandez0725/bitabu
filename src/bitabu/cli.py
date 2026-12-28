@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from . import (brief, coord, demo, graph_html, hooks, measure, queries, review, rules, spec_edit, stages, sync,
-               worklog, writer)
+               whatif, worklog, writer)
 from .build import build, default_graph
 from .relate_client import Relate, RelateError
 
@@ -189,6 +189,18 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--json", action="store_true")
     s.add_argument("--rerun", action="store_true",
                    help="tasks: run again each stale task's own verification command (exits 1 if one fails)")
+    s.add_argument("--gate", action="store_true",
+                   help="for CI: exit 0 with nothing stale, 2 with something stale, 1 if it could not be checked (tasks "
+                        "where only spacing, comments or the order of lines changed are listed but do not count)")
+    wi = sub.add_parser("whatif", help="what committing the changes in this checkout would leave stale, before you do")
+    wi.add_argument("files", nargs="*", help="ask about editing these files instead")
+    wi.add_argument("--json", action="store_true")
+    im = sub.add_parser("impact", help="how far a change to a file may reach: files changed together with it, and "
+                                       "with those")
+    im.add_argument("path")
+    im.add_argument("--hops", type=int, choices=(2, 3), default=2, help="how many steps to follow (default 2)")
+    im.add_argument("--limit", type=int, default=10)
+    im.add_argument("--json", action="store_true")
     c = sub.add_parser("context", help="what to know before touching a file")
     c.add_argument("path")
     c.add_argument("--json", action="store_true")
@@ -393,9 +405,17 @@ def main(argv: list[str] | None = None) -> int:
             from .mcp_server import serve
             serve(repo, graph)
             return 0
+        gate = args.cmd == "stale" and args.gate
         if not graph.exists():
             print(f"no graph at {graph}; run `bitabu build` first", file=sys.stderr)
-            return 2
+            return 1 if gate else 2              # to a pipeline, 2 means that something is stale
+        if gate and args.rerun:
+            print("refused: --gate and --rerun are two different checks; run them one after the other", file=sys.stderr)
+            return 1
+        if args.cmd == "whatif":
+            r = whatif.whatif(repo, graph, args.files)
+            print(json.dumps(r, indent=2, ensure_ascii=False) if args.json else whatif.format_whatif(r))
+            return 0
         if args.cmd == "stale" and args.rerun:
             if args.docs:
                 print("refused: --rerun is for tasks only (a doc has no command)", file=sys.stderr)
@@ -412,6 +432,11 @@ def main(argv: list[str] | None = None) -> int:
                     rows = queries.stale_tasks(db, strict=not args.loose)
                     text = queries.format_stale_tasks(rows, args.limit)
                 print(json.dumps(rows, indent=2, ensure_ascii=False) if args.json else text)
+                if gate and queries.gate(rows):
+                    return 2
+            elif args.cmd == "impact":
+                r = queries.impact(db, repo.name, args.path, args.hops, args.limit)
+                print(json.dumps(r, indent=2, ensure_ascii=False) if args.json else queries.format_impact(r))
             elif args.cmd == "rules":
                 results = rules.run(db, rules.load(repo))
                 print(rules.format_rules(results))

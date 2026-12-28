@@ -62,6 +62,33 @@ class CoordTests(unittest.TestCase):
         self.hook("session-end", A, self.repo)
         self.assertIsNone(self.hook("pre-edit", B, self.repo, "src/job.py"))   # released when A closed
 
+    def test_an_edit_over_newer_work_is_stopped_once(self):
+        for s in (A, B):
+            self.hook("session-start", s, self.repo)
+        self.hook("post-read", B, self.repo, "src/job.py")
+        self.hook("post-edit", A, self.repo, "src/job.py")
+        self.hook("session-end", A, self.repo)                                 # A no longer holds it, its work is there
+        out = self.hook("pre-edit", B, self.repo, "src/job.py")["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("chat aaaa1111", out["permissionDecisionReason"])
+        self.assertIn("read the file again", out["permissionDecisionReason"])
+        self.assertIsNone(self.hook("pre-edit", B, self.repo, "src/job.py"))   # once
+
+    def test_no_lost_work_where_there_is_none(self):
+        wt = Path(self.tmp.name) / "c-repo-chat2"
+        git(self.repo, "worktree", "add", "-q", "-b", "chat2", str(wt))
+        coord.saw(self.repo, B, ["src/job.py", "src/other.py"])
+        coord.wrote(self.repo, A, ["src/job.py"])
+        coord.saw(self.repo, B, ["src/job.py"])                                # read again after A's edit
+        self.assertIsNone(coord.changed_since_read(self.repo, B, "src/job.py"))
+        coord.wrote(self.repo, B, ["src/other.py"])
+        write(self.repo, "src/other.py", "B = 1  # formatted\n")               # a formatter, not another chat
+        self.assertIsNone(coord.changed_since_read(self.repo, B, "src/other.py"))
+        coord.wrote(wt, A, ["src/other.py"])                                   # the same path in another checkout
+        self.assertIsNone(coord.changed_since_read(self.repo, B, "src/other.py"))
+        coord.wrote(self.repo, A, ["src/new.py"])                              # B never read it
+        self.assertIsNone(coord.changed_since_read(self.repo, B, "src/new.py"))
+
     def test_worktrees_share_the_board(self):
         wt = Path(self.tmp.name) / "c-repo-chat2"
         git(self.repo, "worktree", "add", "-q", "-b", "chat2", str(wt))

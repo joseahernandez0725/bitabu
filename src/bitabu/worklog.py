@@ -254,23 +254,116 @@ def citations(repo: Path, wl: Worklog) -> list[Issue]:
     return issues
 
 
+# A sentence that tells the change ("no longer", "replaced") is history, not a stale instruction.
+TELLS_THE_CHANGE = re.compile(r"\b(supersede[sd]?|replace[sd]?|instead of|no longer|formerly|previously|used to|"
+                              r"until|was|were|before|ya no|antes|reemplaz\w+|en lugar de|en vez de)\b", re.I)
+WHY = re.compile(r"^\W*(why|por qué|porque)\b.*", re.I | re.M | re.S)
+SAME_WORDS = 0.6                 # share of the replaced decision's words a sentence must have
+LEAST_WORDS = 4
+
+
+def _words(text: str) -> set[str]:
+    from .writer import STOP
+    words = {w for w in re.findall(r"\w{3,}", text.lower()) if w not in STOP}
+    return {w[:-1] if w.endswith("s") and len(w) > 4 else w for w in words}
+
+
+def _sentences(text: str) -> list[tuple[int, str]]:
+    """(line where it starts, sentence) for each sentence of a Markdown text, wrapped lines joined; code blocks and
+    headings are left out."""
+    out: list[tuple[int, str]] = []
+    block: list[str] = []
+    start, fenced = 0, False
+
+    def flush() -> None:
+        joined = "\n".join(block)
+        at = 0
+        for m in re.finditer(r"[.;:!?](?=\s)|$", joined):
+            sentence = joined[at:m.end()]
+            if sentence.strip():
+                lead = len(sentence) - len(sentence.lstrip())
+                out.append((start + joined[:at + lead].count("\n"), " ".join(sentence.split())))
+            at = m.end()
+        block.clear()
+
+    for n, line in enumerate(text.splitlines(), 1):
+        fence = line.lstrip().startswith(("```", "~~~"))
+        if fence or fenced or not line.strip() or line.startswith("#"):
+            flush()
+            fenced = fenced != fence
+            continue
+        if re.match(r"\s*([-*+]|\d+[.)])\s|\s*\|", line):
+            flush()
+        if not block:
+            start = n
+        block.append(line)
+    flush()
+    return out
+
+
+def contradictions(repo: Path, wl: Worklog) -> list[Issue]:
+    """Notes (CLAUDE.md, AGENTS.md, READMEs, docs) with a sentence that still says what a confirmed decision replaced.
+
+    By words, not by meaning: a sentence with most of the words of the replaced decision, among them some that the
+    decision in force dropped, and none of the words it brought. A warning for a person to read."""
+    by = {e.supersedes: e for e in wl.entries.values()
+          if e.type == "decision" and e.status == "confirmed" and e.supersedes in wl.entries}
+    pairs = []
+    for old_id, new in by.items():
+        while new.id in by:                  # the one in force, at the end of the chain
+            new = by[new.id]
+        old_words = _words(WHY.sub("", wl.entries[old_id].body))
+        new_words = _words(WHY.sub("", new.body))
+        if len(old_words) >= LEAST_WORDS and old_words - new_words and new_words - old_words:
+            pairs.append((old_id, new.id, old_words, old_words - new_words, new_words - old_words))
+    issues: list[Issue] = []
+    if not pairs:
+        return issues
+    repo = repo.resolve()
+    for p in sorted(tracked_files(repo)):
+        low = "/" + p.lower()
+        if not low.endswith((".md", ".mdx")) or p.startswith(WORKLOG_DIR + "/") or "/stages/" in low or "changelog" in low:
+            continue
+        try:
+            text = (repo / p).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line, sentence in _sentences(text):
+            words = _words(sentence)
+            if len(words) < LEAST_WORDS or TELLS_THE_CHANGE.search(sentence):
+                continue
+            for old_id, new_id, old_words, dropped, brought in pairs:
+                shared = words & old_words
+                if (len(shared) >= max(LEAST_WORDS, SAME_WORDS * len(old_words)) and words & dropped
+                        and not words & brought):
+                    issues.append(Issue("warning", f"{p}:{line}",
+                                        f"may still say what {old_id} said, replaced by {new_id}: "
+                                        f"\"{sentence if len(sentence) <= 120 else sentence[:119] + '…'}\""))
+    return issues
+
+
 def check(repo: Path) -> tuple[Worklog, list[Issue]]:
     wl = load(repo)
-    return wl, wl.issues + citations(repo, wl)
+    return wl, wl.issues + citations(repo, wl) + contradictions(repo, wl)
 
 
 def index_renames(db, repo: Path) -> int:
     """(:File old)-[:RENAMED_TO]->(:File new) for every rename git saw, so history survives a move."""
     prefix = repo.resolve().name
     out = subprocess.run(["git", "-C", str(repo), "log", "-M", "--reverse", "--name-status",
-                          "--format=", "--diff-filter=R"],
+                          "--format=%H", "--diff-filter=R"],
                          capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
-    rows = [{"old": f"{prefix}/{p[1]}", "new": f"{prefix}/{p[2]}"}
-            for p in (line.split("\t") for line in out.splitlines()) if len(p) == 3]
+    rows, sha = [], ""
+    for line in out.splitlines():
+        p = line.split("\t")
+        if len(p) == 3:                      # same: moved with the same lines (R100), so its code did not change
+            rows.append({"old": f"{prefix}/{p[1]}", "new": f"{prefix}/{p[2]}", "sha": sha, "same": p[0] == "R100"})
+        elif line.strip():
+            sha = line.strip()
     return db.write_rows("UNWIND $rows AS row "
                          "MERGE (o:File {path: row.old}) ON CREATE SET o.name = split(row.old, '/')[-1] "
                          "MERGE (n:File {path: row.new}) ON CREATE SET n.name = split(row.new, '/')[-1] "
-                         "MERGE (o)-[:RENAMED_TO]->(n)", rows)
+                         "MERGE (o)-[r:RENAMED_TO]->(n) SET r.sha = row.sha, r.same = row.same", rows)
 
 
 def index_worklog(db, repo: Path, wl: Worklog) -> int:
