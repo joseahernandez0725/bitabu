@@ -61,11 +61,12 @@ jobs:
           a{color:#0b5cad}li{margin:.6rem 0}</style></head>
           <body><h1>BitaBu</h1>
           <p>Coordinates AI chats, people and agents working in parallel on one project, with a logbook checked against the code.
-          Two read-only views, built from the repository on every push to main:</p>
+          Read-only views, built from the repository on every push to main:</p>
           <ul>
           <li><a href="demo.html#all">The demo</a>: an invented bakery from <code>bitabu demo</code>, with its stale task in red.</li>
           <li><a href="bitabu.html">BitaBu itself</a>: this repository, its stages and its log, written on two machines.</li>
           <li><a href="cypher.html">Ask the demo's graph</a>: the four Cypher queries of the README, run in your browser by Relate compiled to WebAssembly.</li>
+          <li><a href="try.html">Try it on a public repository</a>: which done tasks of its specs went stale, asked from your browser.</li>
           </ul>
           <p>Click a task, a stage or a team to open it; 3D, 2.5D and 2D change the view.
           <a href="https://github.com/joseahernandez0725/bitabu">The repository</a> · try it in 2 minutes from its README.</p>
@@ -78,7 +79,7 @@ jobs:
           site="$PWD/_site"
           bash scripts/fetch_relate_wasm.sh "$site/vendor"
           python scripts/export_graph_json.py examples/demo-graph "$site/demo-graph.json"
-          cp pages/cypher.html pages/queries.json "$site/"
+          cp pages/cypher.html pages/queries.json pages/try.html pages/try.js "$site/"
 
       - uses: actions/upload-pages-artifact@v3
         with:

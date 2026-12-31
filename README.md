@@ -167,6 +167,10 @@ view needs a browser with WebGL.
 The four queries of [Why a graph](#why-a-graph-and-why-relate) run on the saved demo store in Relate's WebAssembly
 build, with nothing to install, and you can write your own.
 
+**On your own repository:** [try it](https://joseahernandez0725.github.io/bitabu/try.html) with any public GitHub
+repository that keeps `tasks.md` files. Your browser reads one spec from GitHub and lists its stale tasks, file by file;
+the command also judges the task's own lines.
+
 Project, teams (amber; bright while they act), stages, tasks and each stage's commits, top to bottom; the stale task
 is red, and a task that sits in two stages has two lilac lines up. Click a stage or a team to open it, a task to see
 why it is stale and which decisions and pitfalls apply, the project for the log, "Commits" for each commit's effect;
@@ -320,6 +324,12 @@ BitaBu, which answers it with one `free_tasks` call, the chat processed 54% fewe
 the reading saved, not the clashes avoided; details and limits in
 [`docs/measurements/2026-12-10-pick-task-tomation/`](docs/measurements/2026-12-10-pick-task-tomation/README.md).
 
+**How right the warnings are,** read on 2026-12-31 in 17 public repositories with specs: 799 stale tasks. Of 47
+warnings sampled among those whose own lines changed, 12 (26%) were tasks whose text no longer said what the code does,
+23 (49%) still held after a real change, and 12 (26%) were only imports, renames or formatting. The labels are
+Claude's, not a person's; they, the limits and the script to repeat it are in
+[`docs/measurements/2026-12-31-warnings.md`](docs/measurements/2026-12-31-warnings.md).
+
 **In a real chat,** with the plugin installed on Windows and the demo: asked to pick a task, a Claude Code chat called
 `free_tasks` (both open tasks free on this machine), then `search_log`, which found that the receipts had been handed
 over to Sam Rivera on another computer, so it chose the daily report instead and claimed nothing until told to
@@ -389,6 +399,10 @@ bitabu log propose decision "One open period per client" --why "Two confuse the 
 bitabu log confirm <id>   # a person's step
 bitabu stage close        # 1st run drafts the stage document from the log and git; 2nd run checks it and closes
 ```
+
+A decision taken after its stage closed needs no new stage: `bitabu log propose decision "…" --why "…" --about STAGE_02`
+adds it to that stage, whose document stays as it was. For work with no spec task, `bitabu stage open STAGE_05 "goal"
+--routes app/ src/job.py` says which files are in scope, so the edit hook does not stop there.
 
 `bitacora` is an alias of `log`. This repository is documented with its own log from the first day: see
 [`.worklog/`](.worklog/README.md) and [`docs/stages/`](docs/stages/).
@@ -500,6 +514,15 @@ What the others did reaches you through git, with nothing else to host:
 - **A chat that starts** is told what came in since the last chat on that machine: the new commits, decisions,
   pitfalls, spec changes and hand-overs, the stages closed, and what waits for a person's approval.
 - **To hand work over** to someone else: `bitabu log propose handover "…" --affects <file>`.
+- **To leave a message:** `bitabu send <machine> "…"` and, over there, `bitabu inbox`. They travel in the repository's
+  own remote, as empty commits on `refs/bitabu/mail/<machine>`: no branch, no file, no other service, and never your
+  e-mail address. Whoever can read the repository can read them, so a text that looks like it holds a key is refused.
+  Once either command was used in a clone, a chat there is told of unread messages when it starts and before an edit;
+  a message stops nothing, and it is information, never an order or a permission.
+- **Who owns what:** `.bitabu-owners` (committed) gives folders, tasks and stage numbers to machines, one `<what>
+  <machine>` per line, the last match winning: `specs/ windows`, `checkout/2 linux`, `STAGE_20-39 linux`. `verify` then
+  says "waiting for windows to tick it", and `stage open` keeps each machine to its own numbers.
+- **Before merging:** `bitabu clashes` lists the lines changed both here and in another worktree or unmerged branch.
 - **On a pull request,** a GitHub Action ([`.github/workflows/pr.yml`](.github/workflows/pr.yml)) builds the graph for
   it and keeps one comment up to date: the done tasks and docs the change leaves behind, the pitfalls and decisions on
   its files, the files that usually change with them but are not in it, and who knows them. `bitabu pr --base main`
@@ -526,7 +549,9 @@ Only the board stays on one machine: who holds which file right now.
 | `bitabu sync [--peek] [--session <id>]` | What changed since the last chat on this machine; with a session id, that chat's start summary plus what arrived since |
 | `bitabu spec show / propose / pending / apply / reject` | Read and change the wording of a requirement or task |
 | `bitabu log check / list / search / propose / pending / confirm` | The log (alias `bitacora`); `check` exits 1 on errors and warns of notes that may still say what a decision replaced; `search` finds entries by their words |
-| `bitabu stage open / status / close [--commit]` | Stages and their documents, one open per machine; `open` refuses a number used on any branch fetched here; `close --commit` commits the document and the log entries only if the stage closed |
+| `bitabu stage open / status / close [--commit]` | Stages and their documents, one open per machine; `open` refuses a number used on any branch fetched here or kept for another machine, and `--routes` says what it will touch; `close --commit` commits the document and the log entries only if the stage closed |
+| `bitabu send <machine> "…"`, `bitabu inbox [--all] [--peek]` | Messages between machines, through the repository's remote |
+| `bitabu clashes` | The lines changed both here and in another worktree or unmerged branch |
 | `bitabu claim / release / claims` | The board of parallel chats; `claim <spec>/<n>` takes a task with its brief; a folder (`core/`) covers every file under it |
 | `bitabu free [--session <id>]` | The open tasks of the spec, with what each would run into right now |
 | `bitabu routes "<words>"` | The files that done tasks with similar words changed: where new work will likely land |
@@ -551,6 +576,7 @@ Only the board stays on one machine: who holds which file right now.
 | `spec_item`, `propose_spec_change` | Read a requirement or task; propose new wording (a person applies it) |
 | `propose_decision`, `propose_pitfall` | Record a decision or pitfall (a person confirms it) |
 | `search_log` | Before deciding: what the log already says, found by its words |
+| `inbox` | The unread messages from chats on other machines |
 | `claim`, `release`, `claims` | Take a spec task (with its brief) or files; see who holds what |
 | `free_tasks` | Before taking a task: the open tasks, with what each would run into right now |
 | `verify` | Check the work before saying it is done |
@@ -664,6 +690,9 @@ and MCP server.
   `bitabu build` says so and builds the same graph with BitaBu's importer.
 - The pull request comment needs GitHub Actions. On a pull request from a fork it goes to the job summary only, since
   the token there cannot comment.
+- A message from another machine reaches a chat when it starts or edits, at most every 5 minutes, not in real time;
+  before an edit only Claude Code shows it to the agent (in the others, to the person).
+- `bitabu clashes` compares lines, not meaning, and sees branches as last fetched.
 - Comments are recognised by the file's extension with a small scanner, not a parser; when it is unsure, the change counts.
 - The warning about notes that contradict a decision compares words, not meaning: it misses a note written in other words.
 

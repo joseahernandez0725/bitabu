@@ -1,0 +1,496 @@
+{
+ "repositories": {
+  "evrignaud/fim": {
+   "commit": "c1d60cb2cabcf6966fd96ea10e0feb466c575040",
+   "stale_tasks": 0,
+   "pairs": 0,
+   "own_changed": 0
+  },
+  "soc221b/zod-schema-faker": {
+   "commit": "0a28cf061cae862526706a0f6c8fe1ad728ce769",
+   "stale_tasks": 2,
+   "pairs": 2,
+   "own_changed": 0
+  },
+  "awesomized/crc-fast-rust": {
+   "commit": "3a853cc7daf2cd47cc4466f198680cabdfb0b5fa",
+   "stale_tasks": 15,
+   "pairs": 16,
+   "own_changed": 10
+  },
+  "j5ik2o/takt-sdd": {
+   "commit": "73abf24eeea97eb10d4a13eb39c745fe6b14078c",
+   "stale_tasks": 9,
+   "pairs": 9,
+   "own_changed": 6
+  },
+  "izumin5210/gqlkit": {
+   "commit": "50d8893ff0209945871294d0cbd7af7bc3f55f95",
+   "stale_tasks": 23,
+   "pairs": 23,
+   "own_changed": 23
+  },
+  "sebsto/swift-bedrock-library": {
+   "commit": "5f05e9f13217b69f919e7bf4f48e380bb734e256",
+   "stale_tasks": 8,
+   "pairs": 8,
+   "own_changed": 2
+  },
+  "mretallack/SlimBook": {
+   "commit": "ffda6bc9857325c2f4146d02cf2d1ce7ef670184",
+   "stale_tasks": 0,
+   "pairs": 0,
+   "own_changed": 0
+  },
+  "hakobujs/hakobu": {
+   "commit": "65320e6af791a38814e58d70fa714f88a4907b18",
+   "stale_tasks": 61,
+   "pairs": 114,
+   "own_changed": 77
+  },
+  "aws-samples/sample-kiro-cost-analyzer": {
+   "commit": "c211eb67f560ad2843d1509c2078956af0395dd6",
+   "stale_tasks": 286,
+   "pairs": 338,
+   "own_changed": 258
+  },
+  "g4dpz/AmsatDroidFree": {
+   "commit": "9a5812f286acb9f7eac2052d70f1c83e7bd20ffe",
+   "stale_tasks": 9,
+   "pairs": 10,
+   "own_changed": 8
+  },
+  "khuepm/LumiBase": {
+   "commit": "909aea32223d6d9d87619b88a600d2dc33f83adb",
+   "stale_tasks": 164,
+   "pairs": 198,
+   "own_changed": 148
+  },
+  "sourjya/viewgraph": {
+   "commit": "063dfc863042fbcd459aae5f03b9bf14899c3e1b",
+   "stale_tasks": 27,
+   "pairs": 27,
+   "own_changed": 26
+  },
+  "nomagicln/open-bridge": {
+   "commit": "6378155ed1e7c67733534c35ee257d961e9446a3",
+   "stale_tasks": 0,
+   "pairs": 0,
+   "own_changed": 0
+  },
+  "scryer-media/crc-turbo": {
+   "commit": "ee772e4552ebec8886ab3a7067ba0f4b42cce5af",
+   "stale_tasks": 16,
+   "pairs": 17,
+   "own_changed": 12
+  },
+  "Rabbit0007/Rabbit": {
+   "commit": "bbb66eb8197fb667089509463a3a523abc9b15aa",
+   "stale_tasks": 0,
+   "pairs": 0,
+   "own_changed": 0
+  },
+  "vietanhdev/kirapilot-app": {
+   "commit": "77a61781bcfa717db0b0599cc6112390102761e0",
+   "stale_tasks": 1,
+   "pairs": 1,
+   "own_changed": 0
+  },
+  "facka/tomation": {
+   "commit": "6964cc51841809b98405b57d731bd199f8b8ca81",
+   "stale_tasks": 178,
+   "pairs": 204,
+   "own_changed": 118
+  }
+ },
+ "labels": [
+  {
+   "repo": "crc-fast-rust",
+   "task": "crc-params-caching/6",
+   "file": "src/cache.rs",
+   "own_changed": 14,
+   "own_lines": 346,
+   "label": "cosmetic"
+  },
+  {
+   "repo": "crc-fast-rust",
+   "task": "crc16-hardware-acceleration/7.5",
+   "file": "src/test/consts.rs",
+   "own_changed": 1,
+   "own_lines": 19,
+   "label": "cosmetic"
+  },
+  {
+   "repo": "crc-fast-rust",
+   "task": "future-proof-crc-params/3.5",
+   "file": "src/cache.rs",
+   "own_changed": 1,
+   "own_lines": 7,
+   "label": "cosmetic"
+  },
+  {
+   "repo": "crc-fast-rust",
+   "task": "crc16-hardware-acceleration/4.4",
+   "file": "src/arch/software.rs",
+   "own_changed": 30,
+   "own_lines": 55,
+   "label": "changed",
+   "why": "it asks for reference implementations from the `crc` crate; the file no longer uses that crate"
+  },
+  {
+   "repo": "crc-fast-rust",
+   "task": "future-proof-crc-params/3.4",
+   "file": "src/bin/get-custom-params.rs",
+   "own_changed": 3,
+   "own_lines": 34,
+   "label": "cosmetic"
+  },
+  {
+   "repo": "swift-bedrock-library",
+   "task": "gemma4-model-support/4.1",
+   "file": "Sources/BedrockService/BedrockRuntimeClient/ChatCompletions/BedrockService+ChatCompletions.swift",
+   "own_changed": 6,
+   "own_lines": 186,
+   "label": "holds"
+  },
+  {
+   "repo": "swift-bedrock-library",
+   "task": "gemma4-model-support/11.3",
+   "file": ".github/workflows/pull_request.yml",
+   "own_changed": 1,
+   "own_lines": 1,
+   "label": "holds"
+  },
+  {
+   "repo": "AmsatDroidFree",
+   "task": "first-run-setup/3.1",
+   "file": "app/src/main/java/uk/me/g4dpz/HamSatDroid/ui/components/LocationEditor.kt",
+   "own_changed": 40,
+   "own_lines": 280,
+   "label": "changed",
+   "why": "it promises the GPS and network choices; both were replaced by one approximate location"
+  },
+  {
+   "repo": "AmsatDroidFree",
+   "task": "satellite-companion-features/4.1",
+   "file": "app/build.gradle.kts",
+   "own_changed": 6,
+   "own_lines": 69,
+   "label": "holds"
+  },
+  {
+   "repo": "AmsatDroidFree",
+   "task": "contact-planner/4.1",
+   "file": "app/src/main/java/uk/me/g4dpz/HamSatDroid/ui/ContactPlannerScreen.kt",
+   "own_changed": 9,
+   "own_lines": 310,
+   "label": "holds"
+  },
+  {
+   "repo": "AmsatDroidFree",
+   "task": "contact-planner/2.1",
+   "file": "app/src/main/java/uk/me/g4dpz/HamSatDroid/data/SavedStation.kt",
+   "own_changed": 2,
+   "own_lines": 97,
+   "label": "holds"
+  },
+  {
+   "repo": "AmsatDroidFree",
+   "task": "contact-planner/4.2",
+   "file": "app/src/main/java/uk/me/g4dpz/HamSatDroid/ui/PlannerStationScreen.kt",
+   "own_changed": 53,
+   "own_lines": 257,
+   "label": "holds"
+  },
+  {
+   "repo": "hakobu",
+   "task": "hakobu/27.3",
+   "file": "packages/hakobu/lib/packager.ts",
+   "own_changed": 1,
+   "own_lines": 51,
+   "label": "cosmetic"
+  },
+  {
+   "repo": "hakobu",
+   "task": "hakobu/25.5",
+   "file": "fixtures/test-appdir.js",
+   "own_changed": 2,
+   "own_lines": 563,
+   "label": "holds"
+  },
+  {
+   "repo": "hakobu",
+   "task": "hakobu/24.1",
+   "file": "packages/hakobu/lib/app-bundle.ts",
+   "own_changed": 14,
+   "own_lines": 113,
+   "label": "changed",
+   "why": "it says a minimal Info.plist and an empty Resources folder; the plist is now a full one and Resources holds the icon"
+  },
+  {
+   "repo": "hakobu",
+   "task": "hakobu/23.1",
+   "file": "packages/hakobu/lib/packager.ts",
+   "own_changed": 6,
+   "own_lines": 122,
+   "label": "holds"
+  },
+  {
+   "repo": "hakobu",
+   "task": "hakobu/5.1",
+   "file": "packages/hakobu/lib/snapshot-index.ts",
+   "own_changed": 8,
+   "own_lines": 369,
+   "label": "cosmetic"
+  },
+  {
+   "repo": "gqlkit",
+   "task": "0018-vitest-migration/2.4",
+   "file": "packages/cli/src/shared/tsdoc-parser.test.ts",
+   "own_changed": 46,
+   "own_lines": 46,
+   "label": "changed",
+   "why": "the migrated test file it names was deleted"
+  },
+  {
+   "repo": "gqlkit",
+   "task": "0018-vitest-migration/6.3",
+   "file": "packages/cli/src/schema-generator/emitter/sdl-emitter.test.ts",
+   "own_changed": 18,
+   "own_lines": 18,
+   "label": "changed",
+   "why": "the migrated test file it names was deleted"
+  },
+  {
+   "repo": "gqlkit",
+   "task": "0018-vitest-migration/3.3",
+   "file": "packages/cli/src/config-loader/loader.test.ts",
+   "own_changed": 7,
+   "own_lines": 22,
+   "label": "holds"
+  },
+  {
+   "repo": "gqlkit",
+   "task": "0018-vitest-migration/6.7",
+   "file": "packages/cli/src/schema-generator/validator/argument-validator.test.ts",
+   "own_changed": 34,
+   "own_lines": 42,
+   "label": "changed",
+   "why": "the migrated test file it names was deleted"
+  },
+  {
+   "repo": "gqlkit",
+   "task": "0018-vitest-migration/3.4",
+   "file": "packages/cli/src/config-loader/validator.test.ts",
+   "own_changed": 18,
+   "own_lines": 84,
+   "label": "holds"
+  },
+  {
+   "repo": "crc-turbo",
+   "task": "future-proof-crc-params/3.4",
+   "file": "src/bin/get-custom-params.rs",
+   "own_changed": 15,
+   "own_lines": 34,
+   "label": "cosmetic"
+  },
+  {
+   "repo": "crc-turbo",
+   "task": "crc-width32-shared-base/1.1",
+   "file": "src/crc32/width32_ops.rs",
+   "own_changed": 13,
+   "own_lines": 290,
+   "label": "holds"
+  },
+  {
+   "repo": "crc-turbo",
+   "task": "crc16-hardware-acceleration/4.1",
+   "file": "src/crc16/algorithm.rs",
+   "own_changed": 212,
+   "own_lines": 333,
+   "label": "changed",
+   "why": "it asks for the Width16 implementation in this file; it is no longer there"
+  },
+  {
+   "repo": "crc-turbo",
+   "task": "crc16-hardware-acceleration/4.3",
+   "file": "src/arch/mod.rs",
+   "own_changed": 4,
+   "own_lines": 7,
+   "label": "holds"
+  },
+  {
+   "repo": "crc-turbo",
+   "task": "github-release-automation/1",
+   "file": ".github/workflows/release.yml",
+   "own_changed": 418,
+   "own_lines": 638,
+   "label": "changed",
+   "why": "it says the workflow runs on version tags; it is now started by hand"
+  },
+  {
+   "repo": "sample-kiro-cost-analyzer",
+   "task": "kiro-cost-analyzer/3.1",
+   "file": "etl/config.py",
+   "own_changed": 47,
+   "own_lines": 81,
+   "label": "holds"
+  },
+  {
+   "repo": "sample-kiro-cost-analyzer",
+   "task": "cross-account-identity-center/7.1",
+   "file": "identity-store-role.yaml",
+   "own_changed": 5,
+   "own_lines": 63,
+   "label": "changed",
+   "why": "it says IdentityStoreId is optional and informational; it now has no default and scopes the policy"
+  },
+  {
+   "repo": "sample-kiro-cost-analyzer",
+   "task": "custom-auth-cloudfront/5.4",
+   "file": "frontend/src/pages/ResetPasswordPage.tsx",
+   "own_changed": 1,
+   "own_lines": 142,
+   "label": "cosmetic"
+  },
+  {
+   "repo": "sample-kiro-cost-analyzer",
+   "task": "cross-account-s3-access/1.1",
+   "file": "template.yaml",
+   "own_changed": 81,
+   "own_lines": 2121,
+   "label": "holds"
+  },
+  {
+   "repo": "sample-kiro-cost-analyzer",
+   "task": "agent-git-correlation/11.2",
+   "file": "agent/app/GitCorrelationAgent/main.py",
+   "own_changed": 42,
+   "own_lines": 173,
+   "label": "holds"
+  },
+  {
+   "repo": "tomation",
+   "task": "automation/3.1",
+   "file": "packages/compiler/src/parser.js",
+   "own_changed": 47,
+   "own_lines": 324,
+   "label": "holds"
+  },
+  {
+   "repo": "tomation",
+   "task": "failure-recovery/5.2",
+   "file": "packages/extension/src/panel.js",
+   "own_changed": 29,
+   "own_lines": 163,
+   "label": "changed",
+   "why": "the file it extends was deleted (the panel was rewritten in Vue)"
+  },
+  {
+   "repo": "tomation",
+   "task": "extended-where-matchers/2.1",
+   "file": "packages/compiler/src/parser.js",
+   "own_changed": 1,
+   "own_lines": 86,
+   "label": "holds"
+  },
+  {
+   "repo": "tomation",
+   "task": "run-view-autoscroll-current-step/3.1",
+   "file": "packages/extension/panel-vue/src/components/LogContainer.vue",
+   "own_changed": 52,
+   "own_lines": 90,
+   "label": "holds"
+  },
+  {
+   "repo": "tomation",
+   "task": "failure-recovery/3.1",
+   "file": "packages/extension/src/background.js",
+   "own_changed": 5,
+   "own_lines": 192,
+   "label": "changed",
+   "why": "it gives the delays 0, 500 and 1500 ms; the code has 150, 800 and 2000"
+  },
+  {
+   "repo": "viewgraph",
+   "task": "mcp-analysis-tools/4.1",
+   "file": "server/tests/unit/tools/get-elements-by-role.test.js",
+   "own_changed": 9,
+   "own_lines": 40,
+   "label": "holds"
+  },
+  {
+   "repo": "viewgraph",
+   "task": "mcp-analysis-tools/5.1",
+   "file": "server/tests/unit/tools/get-interactive.test.js",
+   "own_changed": 8,
+   "own_lines": 35,
+   "label": "holds"
+  },
+  {
+   "repo": "viewgraph",
+   "task": "mcp-server-core/7.1",
+   "file": "server/tests/unit/tools/get-capture.test.js",
+   "own_changed": 7,
+   "own_lines": 61,
+   "label": "holds"
+  },
+  {
+   "repo": "viewgraph",
+   "task": "mcp-analysis-tools/2.4",
+   "file": "server/tests/unit/analysis/a11y-rules.test.js",
+   "own_changed": 1,
+   "own_lines": 78,
+   "label": "cosmetic"
+  },
+  {
+   "repo": "viewgraph",
+   "task": "mcp-server-core/6.1",
+   "file": "server/tests/unit/tools/list-captures.test.js",
+   "own_changed": 2,
+   "own_lines": 78,
+   "label": "cosmetic"
+  },
+  {
+   "repo": "LumiBase",
+   "task": "cdc-extension-integration/10.1",
+   "file": "apps/cms/src/modules/cdc/change-feed/retention.ts",
+   "own_changed": 4,
+   "own_lines": 181,
+   "label": "changed",
+   "why": "it says a subscription goes stale when its cursor is older than the floor; now only when it missed events"
+  },
+  {
+   "repo": "LumiBase",
+   "task": "git-integration/4.1",
+   "file": "apps/cms/src/modules/git-integration/service.ts",
+   "own_changed": 1,
+   "own_lines": 223,
+   "label": "cosmetic"
+  },
+  {
+   "repo": "LumiBase",
+   "task": "cdc-extension-integration/5.1",
+   "file": "apps/cms/src/modules/cdc/change-feed/subscription-state.ts",
+   "own_changed": 1,
+   "own_lines": 65,
+   "label": "cosmetic"
+  },
+  {
+   "repo": "LumiBase",
+   "task": "admin-setup-wizard/10.1",
+   "file": "packages/database/src/schema/security.ts",
+   "own_changed": 1,
+   "own_lines": 53,
+   "label": "holds"
+  },
+  {
+   "repo": "LumiBase",
+   "task": "cdc-extension-integration/12.3",
+   "file": "packages/mcp-server/src/tools/cdc.ts",
+   "own_changed": 11,
+   "own_lines": 89,
+   "label": "holds"
+  }
+ ]
+}
