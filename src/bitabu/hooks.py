@@ -15,6 +15,8 @@ any failure ends quietly with exit code 0.
                  It is also stopped once when another chat changed the file after this one last read it.
 - post-edit:     the chat now holds the file it edited ("editing").
 - post-read:     the chat knows the file as it is now (Codex has no read tool: there, only its own edits count).
+- pre-shell:     the same stops for the files a shell command is about to write, read from its text (Claude Code).
+- post-shell:    the chat now holds the files the command changed, as git sees them; if another chat held one, it is told.
 - session-end:   release the chat's claims.
 """
 from __future__ import annotations
@@ -27,11 +29,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import coord, mail, sync, worklog, writer
+from . import coord, mail, shell, sync, worklog, writer
 
 AGENTS = ("claude-code", "gemini", "codex")
+SHELL_SHOWN = 5                   # files named in one message about a command
 EDIT_TOOLS = "Edit|Write|MultiEdit|NotebookEdit"
 GEMINI_EDIT_TOOLS = "write_file|replace"
+SHELL_TOOL = "Bash"              # Claude Code only: the other agents' shell tools were not tried
 READ_TOOLS = {"claude-code": "Read", "gemini": "read_file"}
 CODEX_EDIT_TOOLS = "apply_patch|Edit|Write"     # Codex reports every one of them as apply_patch
 PATCH_FILE = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$", re.M)
@@ -173,7 +177,18 @@ def handle(event: str, payload: dict) -> dict | None:
             coord.saw(root, session, rels)
         return None
 
+    if event == "pre-shell":
+        coord.seen(root, session)
+        reply = pre_shell(root, session, payload)
+        if not (reply and "hookSpecificOutput" in reply):       # a stopped command does not run
+            shell.remember(root, session, str(payload.get("tool_use_id") or ""))
+        return with_mail(root, session, reply)
+
+    if event == "post-shell":
+        return post_shell(root, session, payload)
+
     if event == "session-end":
+        shell.forget(root, session)
         coord.end(root, session)
         return None
     return None
@@ -250,6 +265,58 @@ def pre_edit(root: Path, session: str, rel: str) -> dict | None:
                                    "permissionDecisionReason": "BitaBu: " + "\n\n".join(reasons)}}
 
 
+def shell_command(payload: dict) -> str:
+    tool_input = payload.get("tool_input")
+    command = tool_input.get("command") if isinstance(tool_input, dict) else ""
+    return command if isinstance(command, str) else ""
+
+
+def pre_shell(root: Path, session: str, payload: dict) -> dict | None:
+    """Stop a command once when a file it is about to write would have stopped an edit, with the reasons of every
+    file together: the command runs whole or not at all."""
+    files, whole = shell.targets(root, Path(payload.get("cwd") or root), shell_command(payload))
+    others = [c["file"] for c in coord.live_claims(root, exclude=session)]
+    rels = []
+    for f in files:                                 # a folder: the files other chats hold in it
+        rels += [o for o in others if coord.covers(f, o)] if (root / f).is_dir() else [f]
+    if whole:                                       # it throws away uncommitted work, also the other chats'
+        modified = shell.dirty(root) or []
+        rels += [m for m in modified if any(coord.covers(o, m) for o in others)]
+    replies = [r for r in (pre_edit(root, session, rel) for rel in dict.fromkeys(rels)) if r]
+    stops = [r["hookSpecificOutput"]["permissionDecisionReason"] for r in replies if "hookSpecificOutput" in r]
+    if not replies:
+        return None
+    notes = " ".join(r["systemMessage"].removeprefix("BitaBu: ") for r in replies[:SHELL_SHOWN])
+    if not stops:
+        return {"systemMessage": f"BitaBu: {notes}"}
+    more = len(stops) - SHELL_SHOWN
+    text = "\n\n".join(s.removeprefix("BitaBu: ") for s in stops[:SHELL_SHOWN])
+    return {"systemMessage": f"BitaBu: {notes}",
+            "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": "BitaBu: this command writes files; nothing was run. " + text
+                                   + (f"\n\n… and {more} more files." if more > 0 else "")}}
+
+
+def post_shell(root: Path, session: str, payload: dict) -> dict | None:
+    files = shell.changed(root, session, str(payload.get("tool_use_id") or ""), shell_command(payload))
+    if not files:
+        return None
+    # before taking them: who held them, unless this chat was already told and went ahead
+    held = [(f, coord.holders(root, f, session)) for f in files]
+    clashes = [dict(h[0], file=f) for f, h in held if h and coord.first_warning(root, session, f)]
+    coord.claim(root, session, coord.EDIT_LEASE, files)
+    coord.wrote(root, session, files)
+    if not clashes:
+        return None
+    named = "; ".join(f"{c['file']} (held by {c['who']})" for c in clashes[:SHELL_SHOWN])
+    if len(clashes) > SHELL_SHOWN:
+        named += f"; and {len(clashes) - SHELL_SHOWN} more"
+    return {"systemMessage": f"BitaBu: that command changed files another chat holds: {named}.",
+            "hookSpecificOutput": {"hookEventName": payload.get("hook_event_name") or "PostToolUse", "additionalContext":
+                                   f"BitaBu: that command changed files another chat holds: {named}. Tell the person now, "
+                                   "and check with git diff that the other chat's work is still there."}}
+
+
 def for_agent(reply: dict | None, agent: str) -> dict | None:
     """Claude Code's reply in the agent's own words. Codex reads Claude Code's shape; Gemini CLI stops a tool with
     decision/reason (the reason goes to the agent) and names its own events."""
@@ -282,7 +349,7 @@ def main(event: str, agent: str = "claude-code") -> int:
 
 
 # --------------------------------------------------------------------------- install
-HOOK_EVENTS = ("session-start", "pre-edit", "post-edit", "post-read", "session-end")
+HOOK_EVENTS = ("session-start", "pre-edit", "post-edit", "post-read", "pre-shell", "post-shell", "session-end")
 
 
 def self_command() -> str:
@@ -335,7 +402,12 @@ def agent_hooks(command: str, agent: str = "claude-code") -> dict:
             e["matcher"] = matcher
         return e
     after = [entry("post-edit", tools)] + ([entry("post-read", READ_TOOLS[agent])] if agent in READ_TOOLS else [])
-    return {start: [entry("session-start")], pre: [entry("pre-edit", tools)], post: after, end: [entry("session-end")]}
+    out = {start: [entry("session-start")], pre: [entry("pre-edit", tools)], post: after, end: [entry("session-end")]}
+    if agent == "claude-code":
+        out[pre].append(entry("pre-shell", SHELL_TOOL))
+        out[post].append(entry("post-shell", SHELL_TOOL))
+        out["PostToolUseFailure"] = [entry("post-shell", SHELL_TOOL)]     # a command that failed may have written first
+    return out
 
 
 def claude_code_hooks(command: str) -> dict:

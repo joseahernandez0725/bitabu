@@ -424,7 +424,7 @@ Several chats can work in the same repository on one machine, ideally one git wo
 who is working and which files each one holds, shared by every worktree and never committed.
 
 ```sh
-bitabu hooks install      # Claude Code: session start, before and after editing a file, session end
+bitabu hooks install      # Claude Code: session start, before and after an edit or a shell command, session end
 bitabu claim checkout/3   # take a spec task: its files, and its brief
 bitabu claim "Receipts" src/receipts.py    # or files for a task named in a few words
 bitabu claims
@@ -442,10 +442,15 @@ board first. Chats on other machines learn through git and the log, not in real 
 The first time a chat edits a file with pitfalls or decisions in force, that edit stops once and the reason lists them;
 it goes through when the agent makes it again.
 
+**Files changed by a command.** Agents also write with `sed -i`, `>` or a short script. In Claude Code, a command that
+names a file it is about to write is stopped once for the same reasons as an edit, before anything runs; so is one that
+throws away uncommitted work (`git reset --hard`, `git stash`) while another chat holds a modified file. After any
+command, the chat holds the files git says it changed, and it is told if another chat held one of them. The text of a
+command is never stored.
+
 **Lost work.** When another chat changed a file after this chat last read it, the next edit stops once and says to read
 the file again, also if the other chat has already closed. It goes by the reads and edits the hooks see in the same
-checkout, so a change made by a shell command or by hand does not count. Hooks installed before this check need
-`bitabu hooks install` once more; Codex has no read tool, so there only its own edits count as having seen the file.
+checkout, so a change made by hand does not count. Hooks installed before these checks need `bitabu hooks install` once more; Codex has no read tool, so there only its own edits count as having seen the file.
 
 **Taking a task.** A chat that claims a spec task by its key gets a brief, derived and never written by hand: its
 routes (the files the task names and the files that implemented it), when it is done (the requirements it covers and
@@ -681,6 +686,9 @@ and MCP server.
 
 - The board of chats is per machine; chats on other machines learn through git and the log, not in real time.
 - Automatic warnings need an agent with hooks (Claude Code, Gemini CLI or Codex); other agents get the MCP tools only.
+- Shell commands are watched in Claude Code only. The stop before one is a guess from its text: a script that writes a
+  file its command does not name is noticed after it ran. What a command left running in the background writes later, and
+  files git ignores, are not seen; a command that changes more than 200 files takes none.
 - Codex: run without a person (`codex exec`), it cancels every MCP call that needs an approval, so approve BitaBu's
   tools in Codex's settings for unattended runs. And since Codex keeps its chats in a background server, a chat leaves
   the board about a minute after you quit it.

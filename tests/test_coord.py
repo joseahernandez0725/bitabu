@@ -193,9 +193,9 @@ class CoordTests(unittest.TestCase):
         data = json.loads(settings.read_text(encoding="utf-8"))
         self.assertEqual(data["permissions"], {"allow": ["Bash(ls)"]})
         pre = data["hooks"]["PreToolUse"]
-        self.assertEqual([e.get("matcher") for e in pre], ["Bash", hooks.EDIT_TOOLS])
+        self.assertEqual([e.get("matcher") for e in pre], ["Bash", hooks.EDIT_TOOLS, hooks.SHELL_TOOL])
         self.assertEqual(pre[1]["hooks"][0]["command"], "bitabu hook pre-edit")
-        self.assertEqual(set(data["hooks"]), {"SessionStart", "PreToolUse", "PostToolUse", "SessionEnd"})
+        self.assertEqual(set(data["hooks"]), {"SessionStart", "PreToolUse", "PostToolUse", "PostToolUseFailure", "SessionEnd"})
 
     def test_install_replaces_its_entries_whatever_the_path(self):
         hooks.install_claude_code(self.repo, '"C:/venv/Scripts/bitabu.exe"')
