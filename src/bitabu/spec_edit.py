@@ -7,7 +7,6 @@ the `.md` changes then, and only if the old text is still there exactly as propo
 """
 from __future__ import annotations
 
-import datetime as _dt
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -127,7 +126,7 @@ def propose_change(repo: Path, kind: str, key: str, new: str, why: str, old: str
     stage = writer.open_stage(wl)
     if not stage:
         raise writer.LogError("no open stage: open one first")
-    date = today or _dt.date.today().isoformat()
+    date = today or writer.today_utc()
     base = f"{date}-{writer.machine_name()}-change-{writer.slugify(key.replace('/', ' '), 6)}"
     entry_id, n = base, 2
     while entry_id in wl.entries:

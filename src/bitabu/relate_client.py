@@ -13,6 +13,9 @@ from pathlib import Path
 from typing import Any, Iterable
 
 PROTOCOL = "2025-06-18"
+# Relate 1.7.0 cuts what its MCP tools answer at 100 rows or 64 KiB; BitaBu needs every row. Set as variables, not
+# as `serve` flags: a Relate from before the limits ignores a variable it does not know.
+NO_LIMITS = {"RELATE_MAX_ROWS": "0", "RELATE_MAX_OUTPUT_BYTES": "0"}
 
 
 class RelateError(RuntimeError):
@@ -47,6 +50,7 @@ class Relate:
             stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
+            env={**os.environ, **NO_LIMITS},
         )
         self._next_id = 0
         self._request("initialize", {
@@ -97,7 +101,11 @@ class Relate:
         args: dict = {"statement": statement}
         if params:
             args["parameters"] = params
-        return self._tool("read_cypher", args).get("rows", [])
+        payload = self._tool("read_cypher", args)
+        rows = payload.get("rows", [])
+        if payload.get("truncated"):                 # part of an answer read as the whole one is worse than an error
+            raise RelateError(f"read_cypher: relate returned only the first {len(rows)} rows of the answer")
+        return rows
 
     def write(self, statement: str, **params: Any) -> dict:
         args: dict = {"statement": statement}

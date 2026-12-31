@@ -10,11 +10,10 @@ method is printed with the numbers.
 """
 from __future__ import annotations
 
-import datetime as _dt
 import subprocess
 from pathlib import Path
 
-from . import queries
+from . import queries, writer
 from .relate_client import Relate
 
 INSTRUCTION_NAMES = ("claude.md", "agents.md", "gemini.md", ".cursorrules", "copilot-instructions.md")
@@ -77,7 +76,7 @@ def measure(repo: Path, graph: Path, files: list[str] | None = None, limit: int 
             answer = queries.format_context(queries.context_for(db, prefix, rel(path)))
             rows.append({"file": rel(path), "docs": len(docs), "today_chars": instr_chars + docs_chars,
                          "bitabu_chars": len(answer)})
-    return {"date": _dt.date.today().isoformat(), "repo": prefix,
+    return {"date": writer.today_utc(), "repo": prefix,
             "commit": _git(repo, "rev-parse", "--short", "HEAD").strip(),
             "instruction_files": instr, "instruction_chars": instr_chars, "rows": rows}
 

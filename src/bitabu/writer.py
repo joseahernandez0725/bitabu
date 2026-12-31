@@ -50,11 +50,24 @@ def normalize_path(path: str) -> str:
     return path.lstrip("/")
 
 
-def open_stage(wl: worklog.Worklog) -> str | None:
-    """The stage still open: opened and not closed; the most recent one if several."""
+def today_utc() -> str:
+    """Today in UTC: machines in different time zones date the same moment alike."""
+    return _dt.datetime.now(_dt.timezone.utc).date().isoformat()
+
+
+def open_stages(wl: worklog.Worklog) -> list[worklog.Entry]:
+    """The opening entries of the stages not closed yet, oldest first (each machine may have one)."""
     closed = wl.closed_stages()
-    opened = [e for e in wl.entries.values() if e.type == "stage" and e.status == "open" and e.stage not in closed]
-    return max(opened, key=lambda e: (e.date, e.stage)).stage if opened else None
+    return sorted((e for e in wl.entries.values()
+                   if e.type == "stage" and e.status == "open" and e.stage not in closed),
+                  key=lambda e: (e.date, e.stage))
+
+
+def open_stage(wl: worklog.Worklog) -> str | None:
+    """The stage this machine has open; without one, the most recent that another machine has open."""
+    opened = open_stages(wl)
+    mine = [e for e in opened if e.machine == machine_name()]
+    return (mine or opened)[-1].stage if opened else None
 
 
 @dataclass
@@ -118,7 +131,7 @@ def propose(repo: Path, type_: str, text: str, why: str = "", affects: list[str]
         if old.type != type_:
             raise LogError(f"a {type_} cannot supersede a {old.type}")
 
-    date = today or _dt.date.today().isoformat()
+    date = today or today_utc()
     base = f"{date}-{machine_name()}-{slugify(topic or text)}"
     entry_id, n = base, 2
     while entry_id in wl.entries or (repo / worklog.WORKLOG_DIR / worklog.TYPES[type_] / f"{entry_id}.md").exists():

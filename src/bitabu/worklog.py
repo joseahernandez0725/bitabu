@@ -18,6 +18,7 @@ STATUSES = {"stage": {"open", "closed"}, "decision": {"proposed", "confirmed"},
             "pitfall": {"proposed", "confirmed"}, "handover": {"proposed", "confirmed"},
             "change": {"proposed", "confirmed", "rejected"}}   # change: new wording for a spec item
 STAGE_NAME = re.compile(r"^STAGE_\d{2}[A-Z]?$")
+STAGE_ID = re.compile(r"^\d{4}-\d{2}-\d{2}-(.+?)-(stage-\d{2}[a-z]?)(?:-|$)")
 ID_SHAPE = re.compile(r"^(\d{4}-\d{2}-\d{2})-([a-z0-9][a-z0-9\-]*?)-([a-z0-9][a-z0-9\-]*)$")
 
 
@@ -42,6 +43,12 @@ class Entry:
     @property
     def date(self) -> str:
         m = re.match(r"^(\d{4}-\d{2}-\d{2})", self.id)
+        return m.group(1) if m else ""
+
+    @property
+    def machine(self) -> str:
+        """The machine that wrote a stage entry, from its id (<date>-<machine>-stage-<NN>-…); "" for other types."""
+        m = STAGE_ID.match(self.id) if self.type == "stage" else None
         return m.group(1) if m else ""
 
 
@@ -119,6 +126,32 @@ def rename_map(repo: Path) -> dict[str, str]:
             new = moves[new]
         resolved[old] = new
     return resolved
+
+
+def branch_files(repo: Path, folder: str = "") -> dict[str, str]:
+    """Every file on every branch git knows here, local and remote as last fetched: path -> one branch that has it."""
+    run = lambda *args: subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,  # noqa: E731
+                                       encoding="utf-8", errors="replace").stdout
+    files: dict[str, str] = {}
+    seen: set[str] = set()
+    for line in run("for-each-ref", "--format=%(objectname) %(refname:short)", "refs/heads", "refs/remotes").splitlines():
+        sha, _, branch = line.partition(" ")
+        if sha in seen:                      # two branches on the same commit have the same files
+            continue
+        seen.add(sha)
+        for path in run("ls-tree", "-r", "-z", "--full-tree", "--name-only", sha, *([folder] if folder else [])).split("\0"):
+            if path:
+                files.setdefault(path, branch)
+    return files
+
+
+def in_force(repo: Path, path: str) -> list[Entry]:
+    """Pitfalls and decisions in force on a file, read from the log without the graph, following the renames git saw
+    since the entry was written."""
+    wl = load(repo)
+    return [e for e in sorted(wl.entries.values(), key=lambda e: (e.type != "pitfall", e.id))
+            if e.type in ("pitfall", "decision") and wl.current(e.id)
+            and path in {wl.resolve(a) for a in e.affects}]
 
 
 def tracked_files(repo: Path, include_untracked: bool = False) -> set[str]:
@@ -293,6 +326,6 @@ def format_check(wl: Worklog, issues: list[Issue], verbose: bool = False) -> str
     if (renamed or snapshots) and not verbose:
         parts = ([f"{renamed} affects paths followed through git renames (bitabu log list shows them)"]
                  if renamed else []) + \
-                ([f"{snapshots} citations in closed stage snapshots of entries superseded since"] if snapshots else [])
-        lines.append("notes: " + "; ".join(parts) + " — details with --verbose")
+                ([f"{snapshots} citations in closed stage snapshots of entries superseded since, as expected"] if snapshots else [])
+        lines.append("nothing to fix: " + "; ".join(parts) + " (list them with --verbose)")
     return "\n".join(lines)

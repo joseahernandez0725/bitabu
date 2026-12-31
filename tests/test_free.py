@@ -63,6 +63,12 @@ class FreeTasksTests(unittest.TestCase):
         coord.end(self.repo, A)
         self.assertEqual(self.free()["checkout/5"]["taken"], [])
 
+    def test_a_held_folder_is_in_the_way_of_its_files(self):
+        coord.claim(self.repo, A, "tidy up", ["src/"])
+        rows = self.free()
+        self.assertEqual([c["file"] for c in rows["checkout/3"]["held"]], ["src/"])
+        self.assertEqual([c["file"] for c in rows["checkout/5"]["held"]], ["src/"])
+
     def test_unknown_files_and_windows_paths(self):
         coord.claim(self.repo, A, "new work", ["src/brand_new.py"])                  # not in the graph yet
         coord.claim(self.repo, B, "checkout/5", ["src\\report.py"])                  # stored normalised

@@ -137,12 +137,25 @@ def end(repo: Path, session: str) -> list[dict]:
 
 
 # --------------------------------------------------------------------------- claims
+def covers(claimed: str, file: str) -> bool:
+    """A claim on a folder covers every file under it, also the ones not created yet (no file has files under it, so
+    the path alone is enough: `core` and `core/` are the same claim)."""
+    return claimed == file or file.startswith(claimed.rstrip("/") + "/")
+
+
+def claim_path(repo: Path, path: str) -> str:
+    """Repo-relative, with a final / when it is a folder."""
+    path = normalize_path(path)
+    return path + "/" if path and not path.endswith("/") and (repo / path).is_dir() else path
+
+
 def claim(repo: Path, session: str, task: str, files: list[str], title: str = "",
-          coupled: list[tuple[str, int]] | None = None) -> list[dict]:
+          coupled: list[tuple[str, int]] | None = None, stage: str = "") -> list[dict]:
     """Take files for a task (a spec task key, with its title, or a few words). Returns the conflicts with other
     live chats (the claim is made anyway). `coupled`: files that usually change with the task's, kept with the
-    chat so the board can compare them without opening the graph."""
-    files = [normalize_path(f) for f in files if normalize_path(f)]
+    chat so the board can compare them without opening the graph. `stage`: the open stage, whose closing lets the
+    claim go."""
+    files = [f for f in (claim_path(repo, f) for f in files) if f]
     with locked(repo) as data:
         now = _now()
         s = data["sessions"].setdefault(session, {"started": now, "machine": machine_name()})
@@ -151,27 +164,39 @@ def claim(repo: Path, session: str, task: str, files: list[str], title: str = ""
         if s.get("ended"):                   # a session that left the board comes back as a new one
             s["started"] = now
         s["seen"], s["ended"] = now, None
-        conflicts = [c for c in data["claims"] if c["file"] in files and c["session"] != session
-                     and alive(data, c["session"], now)]
+        conflicts = [c for c in data["claims"] if c["session"] != session and alive(data, c["session"], now)
+                     and any(covers(c["file"], f) or covers(f, c["file"]) for f in files)]
         for f in files:
-            existing = next((c for c in data["claims"] if c["session"] == session and c["file"] == f), None)
+            mine = [c for c in data["claims"] if c["session"] == session]
+            existing = next((c for c in mine if c["file"] == f), None)
+            if not existing and task == EDIT_LEASE:   # a file under a folder it holds is held already
+                existing = next((c for c in mine if covers(c["file"], f)), None)
             if existing:
                 if task != EDIT_LEASE:       # a named task replaces a plain "editing" lease, never the reverse
-                    existing["task"] = task
-                    existing["title"] = title
+                    existing.update(task=task, title=title, stage=stage)
                 existing["at"] = now
             else:
                 data["claims"].append({"session": session, "file": f, "task": task, "title": title,
-                                       "since": now, "at": now})
+                                       "stage": stage, "since": now, "at": now})
         return [dict(c, who=label(data, c["session"])) for c in conflicts]
 
 
 def release(repo: Path, session: str, files: list[str] | None = None) -> int:
-    files = [normalize_path(f) for f in files] if files else None
+    files = [normalize_path(f).rstrip("/") for f in files] if files else None
     with locked(repo) as data:
         before = len(data["claims"])
         data["claims"] = [c for c in data["claims"]
-                          if not (c["session"] == session and (files is None or c["file"] in files))]
+                          if not (c["session"] == session and (files is None or c["file"].rstrip("/") in files))]
+        return before - len(data["claims"])
+
+
+def release_stage(repo: Path, stage: str) -> int:
+    """A stage closed: the claims taken for its tasks are let go. A file held only by editing it stays held."""
+    if not store_path(repo).exists():
+        return 0
+    with locked(repo) as data:
+        before = len(data["claims"])
+        data["claims"] = [c for c in data["claims"] if c["task"] == EDIT_LEASE or c.get("stage") != stage]
         return before - len(data["claims"])
 
 
@@ -181,7 +206,7 @@ def holders(repo: Path, file: str, session: str = "") -> list[dict]:
     file = normalize_path(file)
     now = _now()
     return [dict(c, who=label(data, c["session"])) for c in data["claims"]
-            if c["file"] == file and c["session"] != session and alive(data, c["session"], now)]
+            if covers(c["file"], file) and c["session"] != session and alive(data, c["session"], now)]
 
 
 def live_claims(repo: Path, exclude: str = "") -> list[dict]:
@@ -202,7 +227,7 @@ def outside_routes(repo: Path, session: str, file: str) -> list[str]:
     held = mine(repo, session)
     tasks = list(dict.fromkeys(c["task"] for c in held if c["task"] != EDIT_LEASE))
     file = normalize_path(file)
-    if not tasks or file in {c["file"] for c in held}:
+    if not tasks or any(covers(c["file"], file) for c in held):
         return []
     # ticking or revising its own task is part of the task: the tasks.md of a spec it took is in scope
     specs = {t.rsplit("/", 1)[0] for t in tasks if "/" in t}
