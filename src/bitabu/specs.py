@@ -24,6 +24,7 @@ from pathlib import Path
 
 from .gitimport import GitCommit, stored_path
 from .relate_client import Relate
+from .worklog import rename_map
 
 SPEC_FILES = ("requirements.md", "design.md", "tasks.md")
 DOC_SUFFIXES = (".md", ".mdx")
@@ -300,6 +301,7 @@ def index_repo(db: Relate, repo: Path, history: list[GitCommit]) -> Index:
     tracked = set(git(repo, "ls-files").splitlines())
     known = tracked | {p[len(prefix) + 1:] for c in history for p in c.paths}
     resolver = PathResolver(known)
+    moves = rename_map(repo)
     files_of = {c.sha: [p[len(prefix) + 1:] for p in c.paths] for c in history}
     newest: dict[str, str] = {}
     for c in history:  # newest first
@@ -416,6 +418,8 @@ def index_repo(db: Relate, repo: Path, history: list[GitCommit]) -> Index:
         for n, sha in done:
             if n not in leaves:
                 continue
+            # the task may name a file by its name of today, renamed since the completion commit
+            moved = {moves[p] for p in files_of.get(sha, []) if p in moves and p not in tracked}
             code = {p for p in files_of.get(sha, []) if is_code(p) and not p.startswith(folder + "/")}
             mentioned = set(task_mentions.get(n, set()))
             # a bare name (`limits.py`) counts when exactly one file of the completion commit has it
@@ -426,7 +430,7 @@ def index_repo(db: Relate, repo: Path, history: list[GitCommit]) -> Index:
             for p in sorted(code | (mentioned & known)):
                 if not is_code(p):
                     continue
-                impl.append({"task": f"{name}/{n}", "dst": sp(p), "via_commit": p in code,
+                impl.append({"task": f"{name}/{n}", "dst": sp(p), "via_commit": p in code or p in moved,
                              "via_mention": p in mentioned, "shared": per_commit.get(sha, 1)})
         db.write_rows("UNWIND $rows AS row MATCH (t:Task {key: row.task}) "
                       "MERGE (f:File {path: row.dst}) ON CREATE SET f.name = split(row.dst, '/')[-1] "

@@ -12,7 +12,9 @@ any failure ends quietly with exit code 0.
 - pre-edit:      if another live chat holds the file, or the file is outside the task this chat took, stop
                  that edit once and tell the agent why (it asks the person); the same edit made again within
                  10 minutes goes through.
+                 It is also stopped once when another chat changed the file after this one last read it.
 - post-edit:     the chat now holds the file it edited ("editing").
+- post-read:     the chat knows the file as it is now (Codex has no read tool: there, only its own edits count).
 - session-end:   release the chat's claims.
 """
 from __future__ import annotations
@@ -30,6 +32,7 @@ from . import coord, sync, worklog
 AGENTS = ("claude-code", "gemini", "codex")
 EDIT_TOOLS = "Edit|Write|MultiEdit|NotebookEdit"
 GEMINI_EDIT_TOOLS = "write_file|replace"
+READ_TOOLS = {"claude-code": "Read", "gemini": "read_file"}
 CODEX_EDIT_TOOLS = "apply_patch|Edit|Write"     # Codex reports every one of them as apply_patch
 PATCH_FILE = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$", re.M)
 
@@ -95,7 +98,8 @@ def target_files(payload: dict) -> list[str]:
     tool_input = payload.get("tool_input") or {}
     if not isinstance(tool_input, dict):
         return []
-    one = tool_input.get("file_path") or tool_input.get("notebook_path") or tool_input.get("path")
+    one = tool_input.get("file_path") or tool_input.get("notebook_path") or tool_input.get("absolute_path") \
+        or tool_input.get("path")
     if one:
         return [one]
     patch = tool_input.get("command") or tool_input.get("patch") or tool_input.get("input") or ""
@@ -150,6 +154,12 @@ def handle(event: str, payload: dict) -> dict | None:
     if event == "post-edit":
         if rels:
             coord.claim(root, session, coord.EDIT_LEASE, rels)
+            coord.wrote(root, session, rels)
+        return None
+
+    if event == "post-read":
+        if rels:
+            coord.saw(root, session, rels)
         return None
 
     if event == "session-end":
@@ -178,6 +188,11 @@ def pre_edit(root: Path, session: str, rel: str) -> dict | None:
             notes.append(f"{rel} is also held by another chat; edited after the warning.")
         else:
             notes.append(f"{rel} is outside the task this chat took; edited after the warning.")
+    change = coord.changed_since_read(root, session, rel)
+    if change:
+        coord.saw(root, session, [rel])            # told: the same edit made again goes through
+        reasons.append(coord.lost_work_message(rel, change))
+        notes.append(f"{change['who']} changed {rel} after this chat last read it.")
     if not coord.shown(root, session, rel):
         entries = worklog.in_force(root, rel)      # from the log: a hook never opens the graph
         if entries:
@@ -222,7 +237,7 @@ def main(event: str, agent: str = "claude-code") -> int:
 
 
 # --------------------------------------------------------------------------- install
-HOOK_EVENTS = ("session-start", "pre-edit", "post-edit", "session-end")
+HOOK_EVENTS = ("session-start", "pre-edit", "post-edit", "post-read", "session-end")
 
 
 def self_command() -> str:
@@ -256,7 +271,7 @@ OWN_COMMAND = re.compile(r" hook (?:%s)(?: --agent [\w-]+)?$" % "|".join(HOOK_EV
 
 
 def agent_hooks(command: str, agent: str = "claude-code") -> dict:
-    """BitaBu's four hooks in the agent's settings shape. Event names, edit tools and timeout units differ: Claude
+    """BitaBu's hooks in the agent's settings shape. Event names, edit tools and timeout units differ: Claude
     Code and Codex count seconds, Gemini CLI milliseconds. Codex gives a SessionEnd hook 1 s unless told otherwise
     and clamps it to 3 s (BitaBu's takes well under a tenth of a second)."""
     names = {"claude-code": ("SessionStart", "PreToolUse", "PostToolUse", "SessionEnd", EDIT_TOOLS, 10),
@@ -274,8 +289,8 @@ def agent_hooks(command: str, agent: str = "claude-code") -> dict:
         if matcher:
             e["matcher"] = matcher
         return e
-    return {start: [entry("session-start")], pre: [entry("pre-edit", tools)],
-            post: [entry("post-edit", tools)], end: [entry("session-end")]}
+    after = [entry("post-edit", tools)] + ([entry("post-read", READ_TOOLS[agent])] if agent in READ_TOOLS else [])
+    return {start: [entry("session-start")], pre: [entry("pre-edit", tools)], post: after, end: [entry("session-end")]}
 
 
 def claude_code_hooks(command: str) -> dict:

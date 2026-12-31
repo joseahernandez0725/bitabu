@@ -46,7 +46,7 @@ code in a [Relate](https://relatedb.ai/) graph.
   ([Why a graph](#why-a-graph-and-why-relate)).
 
 BitaBu was built with BitaBu from the first day, by chats on two machines (Windows and Linux); its logbook has more
-than 190 entries and more than 45 stage documents. More than 160 tests run in CI on every push. It runs on your
+than 190 entries and more than 45 stage documents. More than 200 tests run in CI on every push. It runs on your
 machine with Python, git and Relate.
 
 [Try it in 2 minutes](#try-it-in-2-minutes) · [Explore the view in your browser](https://joseahernandez0725.github.io/bitabu/) ·
@@ -336,6 +336,7 @@ Markdown files stay the source of truth; the graph is rebuilt on each machine an
 ```sh
 bitabu stale              # done tasks whose code changed after they were ticked, grouped by the commit that did it
 bitabu stale --docs       # docs that mention code changed after the doc was last edited
+bitabu whatif             # before committing: what the changes in this checkout would leave stale
 bitabu context <file>     # before editing: pitfalls, decisions, tasks, requirements, docs, recent commits, who knows it
 ```
 
@@ -343,6 +344,15 @@ A task counts as reviewed only when a commit changes its own lines in `tasks.md`
 follow, but never on its own: an agent proposes new wording (`propose_spec_change`), with the reason and the evidence
 commit, and you decide with `bitabu spec apply <id>` (it edits only that wording, and only if it is still there
 exactly) or `bitabu spec reject <id>`.
+
+Not every change makes a task untrue. Spacing, comments and a statement split over more lines do not count as a change
+to the task's lines, and a file renamed since is followed under its new name. In a pipeline, `bitabu stale --gate` exits
+with 2 when something is stale, 0 when nothing is and 1 when it could not check; a task where only spacing, comments
+or the order of lines changed is listed but does not count.
+
+**Before the commit.** `bitabu whatif` adds the uncommitted changes to a throwaway copy of the graph, asks the same
+questions and shows the difference: the done tasks and docs to revise in the same commit. `bitabu whatif <files>` asks
+before you touch them. The graph itself is not written.
 
 **Does it still hold?** `bitabu stale --rerun` runs again the verification command of each stale task that has one of
 its own (`` verify: `…` `` in its lines) and says whether it still passes. A task whose command passes needs its wording
@@ -417,6 +427,11 @@ board first. Chats on other machines learn through git and the log, not in real 
 
 The first time a chat edits a file with pitfalls or decisions in force, that edit stops once and the reason lists them;
 it goes through when the agent makes it again.
+
+**Lost work.** When another chat changed a file after this chat last read it, the next edit stops once and says to read
+the file again, also if the other chat has already closed. It goes by the reads and edits the hooks see in the same
+checkout, so a change made by a shell command or by hand does not count. Hooks installed before this check need
+`bitabu hooks install` once more; Codex has no read tool, so there only its own edits count as having seen the file.
 
 **Taking a task.** A chat that claims a spec task by its key gets a brief, derived and never written by hand: its
 routes (the files the task names and the files that implemented it), when it is done (the requirements it covers and
@@ -504,11 +519,13 @@ Only the board stays on one machine: who holds which file right now.
 |---|---|
 | `bitabu demo [folder]` | Creates the invented sample repository and builds its graph |
 | `bitabu build` | Rebuilds the graph (official `git-to-graph` on Linux/macOS, built-in importer on Windows) |
-| `bitabu stale [--docs] [--rerun]` | Tasks or docs that stopped matching the code, with the commit that caused it; `--rerun` runs each stale task's own verification command again |
+| `bitabu stale [--docs] [--rerun] [--gate]` | Tasks or docs that stopped matching the code, with the commit that caused it; `--rerun` runs each stale task's own verification command again; `--gate` exits 2 when something is stale (for CI) |
+| `bitabu whatif [files]` | What committing the changes in this checkout, or editing those files, would leave stale |
+| `bitabu impact <file> [--hops 3]` | How far a change may reach: the files that change together with it, and with those |
 | `bitabu context <file>` | What to know before touching a file, and who knows it |
 | `bitabu sync [--peek] [--session <id>]` | What changed since the last chat on this machine; with a session id, that chat's start summary plus what arrived since |
 | `bitabu spec show / propose / pending / apply / reject` | Read and change the wording of a requirement or task |
-| `bitabu log check / list / search / propose / pending / confirm` | The log (alias `bitacora`); `check` exits 1 on errors; `search` finds entries by their words |
+| `bitabu log check / list / search / propose / pending / confirm` | The log (alias `bitacora`); `check` exits 1 on errors and warns of notes that may still say what a decision replaced; `search` finds entries by their words |
 | `bitabu stage open / status / close [--commit]` | Stages and their documents, one open per machine; `open` refuses a number used on any branch fetched here; `close --commit` commits the document and the log entries only if the stage closed |
 | `bitabu claim / release / claims` | The board of parallel chats; `claim <spec>/<n>` takes a task with its brief; a folder (`core/`) covers every file under it |
 | `bitabu free [--session <id>]` | The open tasks of the spec, with what each would run into right now |
@@ -530,6 +547,7 @@ Only the board stays on one machine: who holds which file right now.
 | `since_last_sync` | What changed since the last chat on this machine; with a session id, that chat's start summary plus what arrived since |
 | `context_for` | Before editing a file: what applies to it, and who knows it |
 | `stale_tasks`, `stale_docs` | What stopped being true, with its commit; `stale_tasks` can re-run their checks |
+| `what_if` | Before committing: the tasks and docs this change would leave stale |
 | `spec_item`, `propose_spec_change` | Read a requirement or task; propose new wording (a person applies it) |
 | `propose_decision`, `propose_pitfall` | Record a decision or pitfall (a person confirms it) |
 | `search_log` | Before deciding: what the log already says, found by its words |
@@ -646,6 +664,8 @@ and MCP server.
   `bitabu build` says so and builds the same graph with BitaBu's importer.
 - The pull request comment needs GitHub Actions. On a pull request from a fork it goes to the job summary only, since
   the token there cannot comment.
+- Comments are recognised by the file's extension with a small scanner, not a parser; when it is unsure, the change counts.
+- The warning about notes that contradict a decision compares words, not meaning: it misses a note written in other words.
 
 ## What we got wrong
 
@@ -669,7 +689,7 @@ and MCP server.
 python -m unittest discover -s tests
 ```
 
-More than 160 tests; they build small invented repositories on the fly, and one of them runs the Cypher queries shown
+More than 200 tests; they build small invented repositories on the fly, and one of them runs the Cypher queries shown
 above from this README. No real project data is used.
 
 ## The name

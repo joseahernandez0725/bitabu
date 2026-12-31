@@ -13,16 +13,20 @@ from .writer import STOP
 # A done task whose implementing file changed after the task was ticked, and nobody revisited
 # the task's own lines in tasks.md at that commit or later (editing other tasks does not count).
 # strict: the file must be both in the completion commit and mentioned by the task.
+# A file renamed since is followed under its new name; the commit that only moved it (the same lines) does not count.
 STALE_TASKS = """
 MATCH (s:Spec)-[:HAS_TASK]->(t:Task)-[:COMPLETED_IN]->(done:Commit),
-      (t)-[r:IMPLEMENTED_IN]->(f:File)<-[:TOUCHED]-(later:Commit)
+      (t)-[r:IMPLEMENTED_IN]->(f:File)
+MATCH (f)-[:RENAMED_TO*0..10]->(n:File)<-[:TOUCHED]-(later:Commit)
 WHERE t.done AND r.via_mention AND (r.via_commit OR NOT $strict)
   AND later.authored_at > done.authored_at
   AND NOT EXISTS { MATCH (rev:Commit)-[:REVISITED]->(t) WHERE rev.authored_at >= later.authored_at }
   AND NOT EXISTS { MATCH (t)<-[:SUBTASK_OF]-(:Task) }
-WITH t, done, f, r, later ORDER BY later.authored_at
-WITH t, done, f, r, collect({sha: later.sha, date: toString(later.authored_at), subject: later.subject}) AS changes
-WITH t, done, collect({file: f.path, changes: changes, shared: r.shared, own_lines: r.own_lines,
+  AND NOT EXISTS { MATCH (:File)-[m:RENAMED_TO]->(n) WHERE m.sha = later.sha AND m.same }
+WITH t, done, f, r, later, max(n.path) AS name ORDER BY later.authored_at
+WITH t, done, f, r, collect(name)[-1] AS now,
+     collect({sha: later.sha, date: toString(later.authored_at), subject: later.subject}) AS changes
+WITH t, done, collect({file: f.path, now: now, changes: changes, shared: r.shared, own_lines: r.own_lines,
                        own_changed: r.own_changed, other_changed: r.other_changed}) AS files
 OPTIONAL MATCH (t)-[:COVERS]->(req:Requirement)
 RETURN t.key AS task, t.title AS title,
@@ -250,6 +254,45 @@ def sole_knower(db: Relate, path: str, since: str | None = None) -> dict | None:
     return rows[0] if rows else None
 
 
+# What a change to a file may reach beyond the files it usually changes with: CO_CHANGED followed one or two steps more.
+# A chain is as strong as its weakest pair; a file that changes directly with the first one is left to context_for.
+IMPACT = """
+MATCH (f:File {path: $path})
+MATCH p = (f)-[rs:CO_CHANGED*2..3]-(o:File)
+WHERE length(p) <= $hops AND o <> f AND all(r IN rs WHERE r.count >= $least)
+  AND none(n IN nodes(p) WHERE n.path ENDS WITH '.md' OR n.path ENDS WITH '.mdx' OR n.path ENDS WITH '.txt')
+  AND NOT EXISTS { MATCH (f)-[d:CO_CHANGED]-(o) WHERE d.count >= $least }
+WITH o, [n IN nodes(p) | n.path] AS way, reduce(m = 1000000, r IN rs | CASE WHEN r.count < m THEN r.count ELSE m END) AS weakest
+ORDER BY size(way), weakest DESC, way
+WITH o, collect({way: way, weakest: weakest})[0] AS best
+RETURN o.path AS file, best.way AS way, best.weakest AS times
+ORDER BY size(way), times DESC, file LIMIT $limit
+"""
+
+
+def impact(db: Relate, prefix: str, path: str, hops: int = 2, limit: int = 10, least: int = 2) -> dict:
+    p = stored(prefix, path)
+    known = bool(db.read("MATCH (f:File {path: $path}) RETURN f.path AS p", path=p))
+    return {"file": rel(p), "known": known,
+            "direct": [dict(r, file=rel(r["file"])) for r in db.read(CONTEXT_COUPLED, path=p, limit=limit)],
+            "further": [dict(r, file=rel(r["file"]), way=[rel(w) for w in r["way"]])
+                        for r in db.read(IMPACT, path=p, hops=hops, limit=limit, least=least)]}
+
+
+def format_impact(r: dict) -> str:
+    if not r["known"]:
+        return f"{r['file']}: not in the graph (new file, or run `bitabu build`)."
+    if not r["direct"]:
+        return f"No code file changed together with {r['file']} twice or more, so the history says nothing about its reach."
+    out = [f"What a change to {r['file']} may reach, from files changed in the same commits. {NOTE}",
+           "\nUsually changes together with:"]
+    out += [f"- {c['file']} ({c['times']}x)" for c in r["direct"]]
+    if r["further"]:
+        out.append("\nFurther away, through those (weaker evidence; the count is the weakest step):")
+        out += [f"- {c['file']} ({c['times']}x), through {' -> '.join(c['way'][1:-1])}" for c in r["further"]]
+    return "\n".join(out)
+
+
 def free_tasks(db: Relate, prefix: str, claims: list[dict]) -> list[dict]:
     """The open tasks with what each would run into now, those with nothing in the way first. `claims` is the board's
     live claims ({file, task, who}, repo-relative paths); the answer is repo-relative too."""
@@ -334,7 +377,8 @@ def format_stale_tasks(rows: list[dict], limit: int = 20) -> str:
             for f in sorted(r["files"], key=file_group)[:FILES_SHOWN]:
                 c = f["changes"][-1]
                 more = f" (+{len(f['changes']) - 1} earlier)" if len(f["changes"]) > 1 else ""
-                out.append(f"  {rel(f['file'])}: changed in {_commit(c)}{more}{_lines_note(f)}")
+                moved = f" (now {rel(f['now'])})" if f.get("now") and f["now"] != f["file"] else ""
+                out.append(f"  {rel(f['file'])}{moved}: changed in {_commit(c)}{more}{_lines_note(f)}")
             if len(r["files"]) > FILES_SHOWN:
                 out.append(f"  … {len(r['files']) - FILES_SHOWN} more files")
     if len(rows) > limit:
@@ -347,12 +391,12 @@ GROUPS = (
     "Tasks whose own lines changed",
     "Tasks ticked in a commit shared with other tasks, whose lines changed (which lines were each task's is not known)",
     "Tasks where only other parts of their files changed",
-    "Tasks where only spacing or the order of lines changed",
+    "Tasks where only spacing, comments or the order of lines changed",
 )
 
 
 GROUP_LABELS = ("own lines changed", "ticked in a shared commit", "only other parts changed",
-                "only spacing or order changed")
+                "only spacing, comments or order changed")
 
 
 def file_group(f: dict) -> int:
@@ -367,6 +411,12 @@ def task_group(row: dict) -> int:
     return min(file_group(f) for f in row["files"])
 
 
+def gate(rows: list[dict]) -> bool:
+    """Something for `bitabu stale --gate` to stop on: a task whose only change is spacing, comments or the order of
+    lines is still listed, but does not stop a pipeline."""
+    return any("task" not in r or task_group(r) < len(GROUPS) - 1 for r in rows)
+
+
 def _lines_note(f: dict) -> str:
     if f.get("own_changed") is None:
         return ""
@@ -374,7 +424,7 @@ def _lines_note(f: dict) -> str:
         return f"; {f['own_changed']} of the task's {_n(f['own_lines'], 'line')} changed"
     if f.get("other_changed"):
         return f"; the task's {_n(f['own_lines'], 'line')} did not change, {_n(f['other_changed'], 'other line')} did"
-    return "; only spacing or the order of lines changed"
+    return "; only spacing, comments or the order of lines changed"
 
 
 def format_stale_docs(rows: list[dict], limit: int = 15) -> str:

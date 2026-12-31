@@ -23,6 +23,7 @@ from .writer import machine_name, normalize_path
 STALE_AFTER = 30 * 60          # a session silent for 30 minutes no longer holds anything
 QUIET_AFTER = 10 * 60          # a session silent for 10 minutes that holds files is pointed out on the board
 ACK_WINDOW = 10 * 60           # after a warning, the same edit goes through for 10 minutes
+WRITES_KEPT = 24 * 60 * 60     # how long the board remembers who wrote a file last
 EDIT_LEASE = "editing"         # the task name of a claim taken just by editing a file
 
 
@@ -133,6 +134,7 @@ def end(repo: Path, session: str) -> list[dict]:
         data["claims"] = [c for c in data["claims"] if c["session"] != session]
         if session in data["sessions"]:
             data["sessions"][session]["ended"] = _now()
+            data["sessions"][session].pop("read", None)
         return mine
 
 
@@ -248,6 +250,49 @@ def mark_shown(repo: Path, session: str, file: str) -> None:
         files = s.setdefault("shown", [])
         if normalize_path(file) not in files:
             files.append(normalize_path(file))
+
+
+# ---------------------------------------------------------------------------- lost work
+def _file_key(root: Path, file: str) -> str:
+    """The file in its own checkout: the same path in another worktree is another file, nothing is lost there."""
+    return f"{root.resolve().as_posix()}|{normalize_path(file)}"
+
+
+def saw(root: Path, session: str, files: list[str]) -> None:
+    """This chat has just read these files."""
+    with locked(root) as data:
+        s = data["sessions"].setdefault(session, {"started": _now(), "machine": machine_name(), "seen": _now()})
+        s.setdefault("read", {}).update({_file_key(root, f): _now() for f in files})
+
+
+def wrote(root: Path, session: str, files: list[str]) -> None:
+    """This chat has just written these files, so it also knows what is in them."""
+    with locked(root) as data:
+        now = _now()
+        writes = data.setdefault("writes", {})
+        for k in [k for k, w in writes.items() if now - w["at"] > WRITES_KEPT]:
+            del writes[k]
+        s = data["sessions"].setdefault(session, {"started": now, "machine": machine_name(), "seen": now})
+        for f in files:
+            writes[_file_key(root, f)] = {"session": session, "at": now}
+            s.setdefault("read", {})[_file_key(root, f)] = now
+
+
+def changed_since_read(root: Path, session: str, file: str) -> dict | None:
+    """{who, at} when another chat wrote the file after this chat last read or wrote it, also if that chat has ended.
+    By the edits the hooks saw, not by the file's contents: a formatter that runs after an edit is not another chat."""
+    data = load(root)
+    key = _file_key(root, file)
+    last = data.get("writes", {}).get(key)
+    read = (data["sessions"].get(session) or {}).get("read", {}).get(key)
+    if not last or read is None or last["session"] == session or last["at"] <= read:
+        return None
+    return {"who": label(data, last["session"]), "at": last["at"]}
+
+
+def lost_work_message(file: str, change: dict) -> str:
+    return (f"{change['who']} changed {file} ({ago(change['at'])}) after this chat last read it. This edit was stopped "
+            "once so that work is not lost: read the file again, keep that change, and then make your edit.")
 
 
 def record_verify(repo: Path, session: str, ok: bool) -> None:

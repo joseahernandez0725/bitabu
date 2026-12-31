@@ -3,8 +3,8 @@
 For each task-file pair that `stale_tasks` reports, the task's own lines are the lines of the file, as it was when the
 task was ticked, written from the commit that created the task's lines in tasks.md up to the one that ticked it (rule B,
 chosen by measuring both rules on the demo and on ContentBu). `git blame --reverse` from the ticking commit to HEAD then
-says which of those lines changed or disappeared later. Spacing (`-w`) and lines moved inside the file (`-M`) do not
-count. The result goes on the `IMPLEMENTED_IN` relationship:
+says which of those lines changed or disappeared later. Spacing (`-w`), lines moved inside the file (`-M`), comments and
+statements split over other lines (noise.py) do not count. A file renamed since is followed under its new name. The result goes on the `IMPLEMENTED_IN` relationship:
 
 - `own_lines`: how many lines are the task's own;
 - `own_changed`: how many of them changed later;
@@ -19,7 +19,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import queries
+from . import noise, queries, worklog
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -45,6 +45,23 @@ class Blamer:
         self._later: dict[tuple[str, str], set[int]] = {}
         self._range: dict[tuple[str, str], set[str]] = {}
         self._added: dict[tuple[str, str], int] = {}
+        self._noise: dict[tuple[str, str], tuple[set[int], set[int]]] = {}
+        self.moves = worklog.rename_map(repo)
+        self._exists: dict[tuple[str, str], bool] = {}
+
+    def exists(self, rev: str, path: str) -> bool:
+        key = (rev, path)
+        if key not in self._exists:
+            self._exists[key] = bool(_git(self.repo, "ls-tree", "--name-only", rev, "--", path).strip())
+        return self._exists[key]
+
+    def name_at(self, rev: str, path: str) -> str:
+        """The name the file had at rev: `path`, or the one it was renamed from or to; "" when it was not there."""
+        if self.exists(rev, path):
+            return path
+        now = self.moves.get(path, path)
+        names = [now] + [old for old, new in self.moves.items() if new == now]
+        return next((n for n in names if self.exists(rev, n)), "")
 
     def at(self, rev: str, path: str) -> list[tuple[str, int, int]]:
         """Who wrote each line of the file at rev."""
@@ -54,20 +71,45 @@ class Blamer:
         return self._at[key]
 
     def changed_after(self, rev: str, path: str) -> set[int]:
-        """Lines of the file at rev (by their number there) that changed or went away between rev and HEAD."""
+        """Lines of the file at rev (by their number there) whose code changed or went away between rev and HEAD."""
         key = (rev, path)
+        now = self.name_at(self.head, path)
+        if key not in self._later and now and now != path:
+            # renamed: a reverse blame stops at the rename, a forward one follows it. What survived is what HEAD still
+            # traces to rev; everything else at rev changed
+            out = _git(self.repo, "blame", "-w", "-M", "--porcelain", f"{rev}..{self.head}", "--", now)
+            kept = {src for sha, src, _ in _porcelain(out) if sha == rev}
+            self._later[key] = {n for _, _, n in self.at(rev, path)} - kept - self.noise(rev, path)[0]
         if key not in self._later:
             out = _git(self.repo, "blame", "-w", "-M", "--porcelain", "--reverse", f"{rev}..{self.head}", "--", path)
             # with --reverse, each line names the last commit it survived to, and its number at rev comes second
             self._later[key] = {src for sha, src, _ in _porcelain(out) if sha != self.head}
+            if self._later[key]:
+                self._later[key] -= self.noise(rev, path)[0]
         return self._later[key]
+
+    def noise(self, rev: str, path: str) -> tuple[set[int], set[int]]:
+        """Lines at rev and lines at HEAD that changed without changing the code (noise.py)."""
+        key = (rev, path)
+        if key not in self._noise:
+            now = self.name_at(self.head, path)
+            if not now:
+                self._noise[key] = (set(), set())
+            else:
+                a, b = f"{rev}:{path}", f"{self.head}:{now}"
+                self._noise[key] = noise.noise(_git(self.repo, "show", a), _git(self.repo, "show", b),
+                                               _git(self.repo, "diff", "-U0", "-w", "--no-color", "--no-ext-diff", a, b),
+                                               path)
+        return self._noise[key]
 
     def written_after(self, rev: str, path: str) -> int:
         """Lines of the file at HEAD written by commits after rev: what was added or rewritten since."""
         key = (rev, path)
         if key not in self._added:
             since = set(_git(self.repo, "rev-list", f"{rev}..{self.head}").split())
-            self._added[key] = sum(1 for sha, _, _ in self.at(self.head, path) if sha in since)
+            now = self.name_at(self.head, path)
+            lines = {n for sha, _, n in self.at(self.head, now) if sha in since} if now else set()
+            self._added[key] = len(lines - self.noise(rev, path)[1]) if lines else 0
         return self._added[key]
 
     def commits_between(self, first: str, last: str) -> set[str]:
@@ -90,18 +132,19 @@ def index_own_lines(db, repo: Path) -> dict:
     stale = queries.stale_tasks(db)
     # git blame is the slow part: run each (commit, file) once, several at a time (each is its own git process)
     jobs = {(t["done_in"]["sha"], f["file"].split("/", 1)[1]) for t in stale for f in t["files"]}
+    jobs = {(rev, name) for rev, name in ((rev, blamer.name_at(rev, path)) for rev, path in sorted(jobs)) if name}
     with ThreadPoolExecutor(max_workers=8) as pool:
-        list(pool.map(lambda job: (blamer.at(*job), blamer.changed_after(*job), blamer.at(blamer.head, job[1])),
+        list(pool.map(lambda job: (blamer.at(*job), blamer.changed_after(*job), blamer.written_after(*job)),
                       sorted(jobs)))
     rows = []
     for task in stale:
         done = task["done_in"]["sha"]
         mine = blamer.commits_between(created.get(task["task"], done), done)
         for f in task["files"]:
-            path = f["file"].split("/", 1)[1]
-            lines = blamer.at(done, path)
+            path = blamer.name_at(done, f["file"].split("/", 1)[1])
+            lines = blamer.at(done, path) if path else []
             if not lines:
-                continue            # not in the file at that commit (renamed since): left unjudged, shown as most serious
+                continue            # not there at that commit under any name: left unjudged, shown as most serious
             own = {final for sha, _, final in lines if sha in mine}
             later = blamer.changed_after(done, path)
             # other lines: those of the time it was ticked that changed since, or the lines written since, whichever
