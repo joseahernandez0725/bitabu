@@ -35,6 +35,7 @@ class Entry:
     crlf: bool = False
     target: str = ""               # change: "<requirement|task> <spec>/<number>"
     evidence: str = ""             # change: the commit that made the old text untrue, if known
+    about: str = ""                # the closed stage it is about, when it was recorded after that stage closed
 
     @property
     def title(self) -> str:
@@ -103,7 +104,7 @@ def parse_entry(text: str, path: str) -> Entry:
         kv = re.match(r"^([a-z_]+):\s*(.*)$", line)
         if kv:
             key, value = kv.group(1), kv.group(2).strip()
-            if key in ("id", "type", "status", "stage", "supersedes", "target", "evidence"):
+            if key in ("id", "type", "status", "stage", "supersedes", "target", "evidence", "about"):
                 setattr(entry, key, value)
     return entry
 
@@ -126,6 +127,17 @@ def rename_map(repo: Path) -> dict[str, str]:
             new = moves[new]
         resolved[old] = new
     return resolved
+
+
+ROUTES = re.compile(r"^Routes: (.+)$", re.M)
+
+
+def stage_routes(wl: Worklog, machine: str) -> list[str]:
+    """The files and folders this machine's open stages said they would touch (`bitabu stage open --routes`)."""
+    closed = wl.closed_stages()
+    return [r for e in wl.entries.values()
+            if e.type == "stage" and e.status == "open" and e.stage not in closed and e.machine == machine
+            for m in ROUTES.findall(e.body) for r in m.split(", ")]
 
 
 def branch_files(repo: Path, folder: str = "") -> dict[str, str]:
@@ -201,6 +213,8 @@ def load(repo: Path) -> Worklog:
                 issues.append(Issue("error", label, f"a {e.type} belongs in {WORKLOG_DIR}/{TYPES[e.type]}/"))
         if not STAGE_NAME.match(e.stage):
             issues.append(Issue("error", label, f"stage '{e.stage}' is not STAGE_<NN>[letter]"))
+        if e.about and e.about != e.stage:
+            issues.append(Issue("error", label, f"is about {e.about}, but its stage is {e.stage}"))
         if e.crlf:
             issues.append(Issue("warning", label, "CRLF line endings (the log uses LF on every machine)"))
         for a in e.affects:
@@ -221,7 +235,7 @@ def load(repo: Path) -> Worklog:
     wl = Worklog(entries, issues, renamed)
     closed = wl.closed_stages()
     for e in entries.values():
-        if e.status == "proposed" and wl.current(e.id) and e.stage in closed:
+        if e.status == "proposed" and wl.current(e.id) and e.stage in closed and not e.about:
             issues.append(Issue("error", e.id, f"still proposed, but {e.stage} is closed"))
     return wl
 

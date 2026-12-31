@@ -17,7 +17,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import queries, spec_edit, worklog, writer
+from . import owners, queries, spec_edit, worklog, writer
 from .relate_client import Relate, RelateError
 from .specs import TASK_LINE, requirement_refs
 
@@ -94,6 +94,7 @@ class Brief:
     coupled: list[tuple[str, int]] = field(default_factory=list)       # (file, commits together)
     likely: list[tuple[str, list[str]]] = field(default_factory=list)  # (file, done tasks with similar words)
     sole: list[tuple[str, str]] = field(default_factory=list)          # (route, the one person who changed it)
+    owner: str = ""                                                    # the other machine that ticks it (.bitabu-owners)
 
 
 def similar_files(db: Relate, words: list[str], exclude_key: str = "", limit: int = 8,
@@ -174,7 +175,8 @@ def make(repo: Path, graph: Path, key: str) -> Brief:
     own = VERIFY_MARK.search(it.block)
     verify, source = (own.group(1).strip(), "the task") if own else (repo_verify(repo), VERIFY_FILE)
     return Brief(key, it.text.strip(), done, it.path, it.block, routes, reqs, read_first,
-                 verify, source if verify else "", coupled, likely, sole)
+                 verify, source if verify else "", coupled, likely, sole,
+                 owners.other_owner(repo, key, it.path))
 
 
 def format_coupled(coupled: list[tuple[str, int]], held: dict[str, list[dict]] | None = None) -> str:
@@ -204,7 +206,9 @@ def format_brief(b: Brief, conflicts: list[dict] | None = None, held: dict[str, 
     out.append("  done when:")
     out += [f"    {k}: {queries._short(t, 160)}" for k, t in b.requirements]
     if not b.done:
-        out.append(f"    and the task is ticked in {b.tasks_file} (its own lines are part of the task)")
+        out.append(f"    and the task is ticked in {b.tasks_file} " + (
+            f"by {b.owner} ({owners.FILE}): tell it when the work is done" if b.owner else
+            "(its own lines are part of the task)"))
     if b.verify:
         out.append(f"    `{b.verify}` passes (from {b.verify_from}); check with `bitabu verify`")
     else:
@@ -356,10 +360,12 @@ def verify(repo: Path, graph: Path, tasks: list[str], files: list[str], run=run_
         if not mine:
             continue
         if not b.done:
-            checks.append(Check("check", f"{b.key} is still unticked in {b.tasks_file}: tick it when it is done"))
+            checks.append(Check("check", f"{b.key} is still unticked in {b.tasks_file}: " + (
+                f"waiting for {b.owner} to tick it ({owners.FILE})" if b.owner else "tick it when it is done")))
         elif _block_at_head(repo, b) == b.block:
             checks.append(Check("check", f"{b.key} is ticked, but its lines in {b.tasks_file} were not revised "
-                                         f"while {', '.join(mine)} changed: does its wording still hold?"))
+                                         f"while {', '.join(mine)} changed: does its wording still hold?"
+                                         + (f" {b.owner} revises it ({owners.FILE})" if b.owner else "")))
     checks += rule_checks(repo, graph)
     _, issues = worklog.check(repo)
     errors = [i for i in issues if i.level == "error"]

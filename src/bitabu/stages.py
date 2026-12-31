@@ -13,7 +13,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import coord, worklog, writer
+from . import coord, owners, worklog, writer
 
 STAGES_DOCS = "docs/stages"
 # an entry id, not a dated file name inside a path ("docs/measurements/2026-12-01-sample.md")
@@ -53,13 +53,19 @@ def stages_on_branches(repo: Path) -> dict[str, str]:
     return found
 
 
-def next_free(used: set[str]) -> str:
-    numbers = [int(m.group()) for m in (re.search(r"\d{2}", s) for s in used) if m]
-    return f"STAGE_{max(numbers, default=0) + 1:02d}"
+def next_free(repo: Path, used: set[str]) -> str:
+    return owners.next_stage(repo, {int(m.group()) for m in (re.search(r"\d{2}", s) for s in used) if m})
+
+
+def goal_of(op: worklog.Entry) -> str:
+    return op.title.split(":", 1)[-1].strip()
 
 
 # --------------------------------------------------------------------------- open
-def open_stage(repo: Path, stage: str, goal: str, today: str | None = None) -> writer.Written:
+def open_stage(repo: Path, stage: str, goal: str, today: str | None = None,
+               routes: list[str] | None = None) -> writer.Written:
+    """`routes`: files or folders the stage will touch. They count as in scope for this machine's chats, also when
+    no spec task covers the work."""
     repo = repo.resolve()
     if not worklog.STAGE_NAME.match(stage):
         raise writer.LogError(f"'{stage}' is not STAGE_<NN>[letter], e.g. STAGE_04 or STAGE_04A")
@@ -72,14 +78,17 @@ def open_stage(repo: Path, stage: str, goal: str, today: str | None = None) -> w
     if still:                                # another machine's open stage is its own business
         raise writer.LogError(f"{still} is still open; close it first (bitabu stage close {still})")
     elsewhere = stages_on_branches(repo)
-    if stage in elsewhere:
-        raise writer.LogError(f"{stage} is already used on {elsewhere[stage]}; the next free number is "
-                              f"{next_free(set(elsewhere) | {e.stage for e in wl.entries.values()})}")
+    refusal = f"{stage} is already used on {elsewhere[stage]}" if stage in elsewhere else \
+        owners.stage_refusal(repo, stage)
+    if refusal:
+        raise writer.LogError(f"{refusal}; the next free number is "
+                              f"{next_free(repo, set(elsewhere) | {e.stage for e in wl.entries.values()})}")
     goal = " ".join(goal.split())
     if not goal:
         raise writer.LogError("say in one line what the stage is for")
     date = today or writer.today_utc()
     slug = writer.slugify(goal, words=4)
+    paths = [p for p in (coord.claim_path(repo, r) for r in routes or []) if p]
     entry_id = f"{date}-{writer.machine_name()}-{stage.lower().replace('_', '-')}-{slug}"
     rel = f"{worklog.WORKLOG_DIR}/stages/{entry_id}.md"
     if (repo / rel).exists():
@@ -87,7 +96,7 @@ def open_stage(repo: Path, stage: str, goal: str, today: str | None = None) -> w
     (repo / rel).parent.mkdir(parents=True, exist_ok=True)
     with open(repo / rel, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(writer.render("stage", entry_id, "open", stage, [], "",
-                               f"{stage} opened on {date}: {goal}"))
+                               f"{stage} opened on {date}: {goal}" + (f"\nRoutes: {', '.join(paths)}" if paths else "")))
     return writer.Written(entry_id, rel, stage, [])
 
 
@@ -133,7 +142,7 @@ def stage_title(goal: str) -> str:
 
 def draft(repo: Path, wl: worklog.Worklog, stage: str, today: str) -> str:
     op = opening(wl, stage)
-    goal = op.body.split(":", 1)[-1].strip() if op else ""
+    goal = goal_of(op) if op else ""
     entries = stage_entries(wl, stage)
     in_force = [e for e in entries if e.type in ("decision", "pitfall") and wl.current(e.id)]
     replaced = [e for e in entries if e.supersedes and e.supersedes in wl.entries]
@@ -272,7 +281,7 @@ def commit_close(repo: Path, result: CloseResult) -> tuple[str, int]:
     repo = repo.resolve()
     wl = worklog.load(repo)
     paths = [result.doc] + sorted(e.path for e in stage_entries(wl, result.stage))
-    goal = opening(wl, result.stage).body.split(":", 1)[-1].strip()
+    goal = goal_of(opening(wl, result.stage))
     for args in (["add", "--", *paths],
                  ["commit", "-q", "-m", f"Close {result.stage} with bitabu stage close: {goal}", "--", *paths]):
         p = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
@@ -308,7 +317,7 @@ def status(repo: Path) -> str:
     proposed = [e.id for e in entries if e.status == "proposed" and wl.current(e.id)]
     op = opening(wl, stage)
     facts = git_facts(repo.resolve(), op) if op else GitFacts()
-    lines = [f"Open: {stage} — {op.body.split(':', 1)[-1].strip() if op else ''}",
+    lines = [f"Open: {stage} — {goal_of(op) if op else ''}",
              f"  {count('decision')} decisions, {count('pitfall')} pitfalls, {count('handover')} hand-overs; "
              f"{len(facts.commits)} commits, {len(facts.files)} files since it opened",
              f"  waiting for approval: {len(proposed)}"]

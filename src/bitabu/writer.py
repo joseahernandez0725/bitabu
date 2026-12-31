@@ -79,15 +79,18 @@ class Written:
 
 
 def render(type_: str, entry_id: str, status: str, stage: str, affects: list[str],
-           supersedes: str, body: str) -> str:
-    lines = ["---", f"type: {type_}", f"id: {entry_id}", f"status: {status}", f"stage: {stage}", "affects:"]
+           supersedes: str, body: str, about: str = "") -> str:
+    lines = ["---", f"type: {type_}", f"id: {entry_id}", f"status: {status}", f"stage: {stage}"]
+    lines += ([f"about: {about}"] if about else []) + ["affects:"]
     lines += [f"  - {a}" for a in affects]
     lines += [f"supersedes: {supersedes}", "---", body.strip(), ""]
     return "\n".join(lines)
 
 
 def propose(repo: Path, type_: str, text: str, why: str = "", affects: list[str] | None = None,
-            supersedes: str = "", topic: str = "", stage: str = "", today: str | None = None) -> Written:
+            supersedes: str = "", topic: str = "", stage: str = "", today: str | None = None,
+            about: str = "") -> Written:
+    """`about`: a closed stage. The entry belongs to it, without opening another stage; its document stays as it was."""
     repo = repo.resolve()
     if type_ not in PROPOSABLE:
         raise LogError(f"type must be one of {', '.join(PROPOSABLE)} (stages are opened and closed by a person)")
@@ -99,13 +102,15 @@ def propose(repo: Path, type_: str, text: str, why: str = "", affects: list[str]
     wl = worklog.load(repo)
     notes: list[str] = []
 
-    stage = stage or open_stage(wl) or ""
+    if about and about not in wl.closed_stages():
+        raise LogError(f"{about} is not a closed stage; an entry of an open stage needs no `about`")
+    stage = about or stage or open_stage(wl) or ""
     if not stage:
-        raise LogError("no open stage: open one first, or pass a stage")
+        raise LogError("no open stage: open one first, or say which closed stage it is about (--about STAGE_<NN>)")
     if not worklog.STAGE_NAME.match(stage):
         raise LogError(f"stage '{stage}' is not STAGE_<NN>[letter]")
-    if stage in wl.closed_stages():
-        raise LogError(f"{stage} is closed; propose it in the open stage")
+    if stage in wl.closed_stages() and not about:
+        raise LogError(f"{stage} is closed; propose it in the open stage, or with --about {stage}")
 
     files = worklog.tracked_files(repo, include_untracked=True)
     moves = worklog.rename_map(repo)
@@ -142,7 +147,7 @@ def propose(repo: Path, type_: str, text: str, why: str = "", affects: list[str]
     target = repo / rel
     target.parent.mkdir(parents=True, exist_ok=True)
     with open(target, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(render(type_, entry_id, "proposed", stage, clean, supersedes, body))
+        fh.write(render(type_, entry_id, "proposed", stage, clean, supersedes, body, about))
 
     problems = [i for i in worklog.load(repo).issues if i.entry == entry_id and i.level == "error"]
     if problems:  # should not happen; never leave a broken entry behind
