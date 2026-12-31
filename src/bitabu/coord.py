@@ -64,10 +64,7 @@ def locked(repo: Path, timeout: float = 5.0, path: Path | None = None):
         if board:
             data = load(repo)
         else:
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            except (FileNotFoundError, json.JSONDecodeError):
-                data = {}
+            data = read_json(path)
         yield data
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -89,6 +86,14 @@ def load(repo: Path) -> dict:
     data.setdefault("sessions", {})
     data.setdefault("claims", [])
     return data
+
+
+def read_json(path: Path) -> dict:
+    """A JSON file beside the board; {} when it is missing or broken."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
 
 
 def _now() -> float:

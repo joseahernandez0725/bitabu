@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import (brief, coord, demo, graph_html, hooks, measure, queries, review, rules, spec_edit, stages, sync,
+from . import (brief, clashes, coord, demo, graph_html, hooks, mail, measure, queries, review, rules, spec_edit, stages, sync,
                whatif, worklog, writer)
 from .build import build, default_graph
 from .relate_client import Relate, RelateError
@@ -74,7 +74,7 @@ def stage_command(repo: Path, args) -> int:
         if args.stage_cmd == "status":
             print(stages.status(repo))
         elif args.stage_cmd == "open":
-            w = stages.open_stage(repo, args.name, args.goal)
+            w = stages.open_stage(repo, args.name, args.goal, routes=args.routes)
             print(f"opened {w.stage}\n  {w.path}")
         else:
             r = stages.close_stage(repo, args.name)
@@ -111,7 +111,7 @@ def log_command(repo: Path, args) -> int:
     try:
         if args.log_cmd == "propose":
             w = writer.propose(repo, args.type, args.text, args.why, args.affects, args.supersedes,
-                               args.topic, args.stage)
+                               args.topic, args.stage, about=args.about)
             print(f"proposed {w.id} in {w.stage}\n  {w.path}")
             for note in w.notes:
                 print(f"  note: {note}")
@@ -222,6 +222,8 @@ def main(argv: list[str] | None = None) -> int:
     lp.add_argument("--supersedes", default="", help="id of the entry this one replaces")
     lp.add_argument("--topic", default="", help="short topic for the id (default: from the text)")
     lp.add_argument("--stage", default="", help="default: the open stage")
+    lp.add_argument("--about", default="", metavar="STAGE",
+                    help="a closed stage the entry is about, when it was decided after that stage closed")
     lc = lsub.add_parser("confirm", help="approve proposed entries (a person's step)")
     lc.add_argument("ids", nargs="+", help="full ids or their unique topic")
     lsub.add_parser("pending", help="entries waiting for approval")
@@ -300,11 +302,21 @@ def main(argv: list[str] | None = None) -> int:
                                       "`bitabu` on PATH is not this program; with --shared: bitabu)")
     hi.add_argument("--shared", action="store_true",
                     help="write .claude/settings.json (committed) instead of settings.local.json")
+    se = sub.add_parser("send", help="leave a message for another machine's chats, through the repository's remote")
+    se.add_argument("to", help="the machine's name (bitabu inbox says this one's), or all")
+    se.add_argument("text", help="the message, or - to read it from standard input")
+    ib = sub.add_parser("inbox", help="messages from other machines; shown ones are marked as read")
+    ib.add_argument("--all", action="store_true", help="also the ones already read")
+    ib.add_argument("--peek", action="store_true", help="do not mark them as read")
+    ch = sub.add_parser("clashes", help="the lines changed both here and in another worktree or unmerged branch")
+    ch.add_argument("--json", action="store_true")
     st = sub.add_parser("stage", help="open and close stages (a person's step)")
     ssub = st.add_subparsers(dest="stage_cmd", required=True)
     so = ssub.add_parser("open", help="open a stage")
     so.add_argument("name", help="STAGE_<NN>[letter], e.g. STAGE_04 or STAGE_04A")
     so.add_argument("goal", help="one line: what the stage is for")
+    so.add_argument("--routes", nargs="*", default=[], help="files or folders it will touch: in scope for this "
+                                                            "machine's chats without a spec task")
     sc = ssub.add_parser("close", help="1st run: draft the stage document; 2nd run: check it and close")
     sc.add_argument("name", nargs="?", default="", help="default: the open stage")
     sc.add_argument("--commit", action="store_true",
@@ -333,6 +345,22 @@ def main(argv: list[str] | None = None) -> int:
             result = build(target, default_graph(target))
             print(f"built the graph with the {result['importer']} importer", file=sys.stderr)
             print(demo.instructions(target))
+            return 0
+        if args.cmd == "send":
+            try:
+                sha, notes = mail.send(repo, args.to, sys.stdin.read() if args.text == "-" else args.text)
+            except writer.LogError as exc:
+                print(f"refused: {exc}", file=sys.stderr)
+                return 1
+            print("\n".join([f"sent {sha[:7]} to {args.to}"] + [f"  note: {n}" for n in notes]))
+            return 0
+        if args.cmd == "inbox":
+            print(mail.read_inbox(repo, args.all, mark=not args.peek))
+            return 0
+        if args.cmd == "clashes":
+            found, compared = clashes.find(repo)
+            print(json.dumps([c.__dict__ for c in found], indent=2, ensure_ascii=False) if args.json
+                  else clashes.format_clashes(found, compared))
             return 0
         if args.cmd == "build":
             print(json.dumps(build(repo, graph, args.importer), indent=2, ensure_ascii=False))

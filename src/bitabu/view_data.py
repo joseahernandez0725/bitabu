@@ -131,7 +131,7 @@ def collect(repo: Path, graph: Path, now: float | None = None) -> dict:
                     other_authors.add(t["key"])
             stage_commits.append({"sha": sha[:7], "subject": info.get("subject") or "", "date": info.get("date") or "",
                                   "effects": effects})
-        stage_rows.append({"name": stage, "title": (s["body"] or "").split(":", 1)[-1].strip(),
+        stage_rows.append({"name": stage, "title": (s["body"] or "").split("\n", 1)[0].split(":", 1)[-1].strip(),
                            "status": "closed" if s["closed"] else "open",
                            "owner": owner["key"], "others": sorted(other_authors), "tasks": sorted(tasks_of.get(stage, ())),
                            "commits": stage_commits})

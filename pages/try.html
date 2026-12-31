@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BitaBu · try it on a public repository</title>
+<!-- Published by the Pages workflow. Reads one spec of a public GitHub repository through GitHub's own API, from the
+     visitor's browser, and asks Relate's WebAssembly build which done tasks went stale. No server of ours. -->
+<style>
+  :root { --bg: #0d1117; --panel: #161b22; --line: #30363d; --text: #e6edf3; --dim: #9aa4af; --accent: #a78bfa;
+          --relate: #38bdf8; --red: #ff7b80; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p { color: var(--dim); margin: 6px 0 14px; }
+  a { color: var(--relate); }
+  form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 12px 0; }
+  label { display: grid; gap: 4px; flex: 1 1 260px; color: var(--dim); font-size: 13px; }
+  input, select, button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+                          padding: 8px 12px; font: inherit; min-width: 0; width: 100%; }
+  button { width: auto; background: var(--accent); color: #0d1117; border-color: var(--accent); font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--relate); outline-offset: 2px; }
+  #status { min-height: 1.5em; color: var(--dim); }
+  #status.error { color: var(--red); }
+  article { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 10px 0; overflow-wrap: anywhere; }
+  article h2 { font-size: 15px; margin: 0 0 6px; }
+  article ul { margin: 0; padding-left: 18px; }
+  code { font-family: var(--mono); font-size: 13px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Which done tasks went stale?</h1>
+  <p>For a public GitHub repository with specs (<code>requirements.md</code>, <code>design.md</code>,
+    <code>tasks.md</code>, as Kiro writes them). Your browser asks GitHub directly and runs the query here, in Relate
+    compiled to WebAssembly.</p>
+  <form id="find">
+    <label>Repository <input id="repo" placeholder="owner/name or its GitHub address" value="facka/tomation" required
+      autocomplete="off" spellcheck="false"></label>
+    <button id="look">Find its specs</button>
+  </form>
+  <form id="ask" hidden>
+    <label>Spec <select id="spec"></select></label>
+    <button id="run">Check its tasks</button>
+  </form>
+  <div id="status" role="status">Loading Relate…</div>
+  <div id="out"></div>
+  <p>This page looks at whole files: a listed task is one to read again, not a known error. The
+    <a href="https://github.com/joseahernandez0725/bitabu">bitabu command</a> also says whether the task's own lines
+    changed, and reads the full history. GitHub allows 60 requests an hour without signing in; one spec takes 5 to 40.</p>
+</main>
+<script type="module">
+import init, { RelateDb } from "./vendor/relate.js";
+import { parseTasks, history, paths } from "./try.js";
+
+const $ = id => document.getElementById(id);
+const MAX_FILES = 25, MAX_COMMITS = 15;
+let repo, branch, left = null;
+
+function status(text, error = false) {
+  $("status").textContent = text;
+  $("status").className = error ? "error" : "";
+}
+
+async function api(path) {
+  const r = await fetch("https://api.github.com/repos/" + path, { headers: { Accept: "application/vnd.github+json" } });
+  left = r.headers.get("x-ratelimit-remaining") ?? left;
+  if (r.ok) return r.json();
+  if ((r.status === 403 || r.status === 429) && left === "0") {
+    const at = new Date(1000 * Number(r.headers.get("x-ratelimit-reset")));
+    throw new Error(`GitHub's limit of requests without signing in is used up; it resets at ${at.toLocaleTimeString()}.`);
+  }
+  throw new Error(r.status === 404 ? "GitHub has no public repository with that name." : `GitHub answered ${r.status}.`);
+}
+
+const url = path => path.split("/").map(encodeURIComponent).join("/");
+
+async function raw(sha, path) {
+  const r = await fetch(`https://raw.githubusercontent.com/${repo}/${sha}/${url(path)}`);
+  return r.ok ? r.text() : "";         // a commit that deleted the file has no text
+}
+
+async function each(list, work, atOnce = 6) {
+  const out = new Array(list.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: atOnce }, async () => {
+    while (next < list.length) { const i = next++; out[i] = await work(list[i]); }
+  }));
+  return out;
+}
+
+async function busy(work) {
+  $("look").disabled = $("run").disabled = true;
+  try { await work(); } catch (e) { status(e.message, true); }
+  $("look").disabled = $("run").disabled = false;
+}
+
+$("find").onsubmit = e => {
+  e.preventDefault();
+  busy(async () => {
+    $("ask").hidden = true;
+    $("out").replaceChildren();
+    const m = $("repo").value.trim().match(/^(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[\/?#].*)?$/);
+    if (!m) throw new Error("Write it as owner/name.");
+    repo = `${m[1]}/${m[2]}`;
+    status("Asking GitHub…");
+    branch = (await api(repo)).default_branch;
+    const tree = await api(`${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+    const specs = tree.tree.filter(t => t.type === "blob" && t.path.endsWith("/tasks.md")).map(t => t.path).sort();
+    if (!specs.length) throw new Error("No tasks.md found: BitaBu needs specs with a tasks.md of numbered checkboxes.");
+    $("spec").replaceChildren(...specs.map(p => new Option(p.slice(0, -"/tasks.md".length), p)));
+    $("ask").hidden = false;
+    status(`${specs.length} spec${specs.length === 1 ? "" : "s"}. ${left} requests left this hour.`);
+  });
+};
+
+const QUERY = `
+MATCH (t:Task)-[:COMPLETED_IN]->(done:Commit), (t)-[:IMPLEMENTED_IN]->(f:File)<-[:TOUCHED]-(later:Commit)
+WHERE later.at > done.at
+  AND NOT EXISTS { MATCH (rev:Commit)-[:REVISITED]->(t) WHERE rev.at >= later.at }
+WITH t, done, f, later ORDER BY later.at DESC
+RETURN t.number AS task, t.title AS title, done.sha AS done, done.at AS at, f.path AS file,
+       collect({sha: later.sha, at: later.at, subject: later.subject}) AS changes`;
+
+function ask(tasks, commits, touched) {
+  const db = new RelateDb();
+  const run = (cypher, params) => {
+    const r = JSON.parse(db.execute(cypher, params ? JSON.stringify(params) : null));
+    if (r.error) throw new Error(r.error);
+    return r.rows;
+  };
+  try {
+    run("UNWIND $rows AS r CREATE (c:Commit) SET c = r", { rows: [...commits.values()] });
+    run("UNWIND $rows AS r CREATE (t:Task {number: r.number, title: r.title})", { rows: tasks });
+    run("UNWIND $rows AS r CREATE (f:File {path: r})", { rows: [...touched.keys()] });
+    const link = (type, from, to, rows) => rows.length &&
+      run(`UNWIND $rows AS r MATCH (a:${from[0]} {${from[1]}: r.a}), (b:${to[0]} {${to[1]}: r.b}) CREATE (a)-[:${type}]->(b)`, { rows });
+    link("COMPLETED_IN", ["Task", "number"], ["Commit", "sha"], tasks.map(t => ({ a: t.number, b: t.done })));
+    link("IMPLEMENTED_IN", ["Task", "number"], ["File", "path"], tasks.flatMap(t => t.files.map(f => ({ a: t.number, b: f }))));
+    link("REVISITED", ["Commit", "sha"], ["Task", "number"], tasks.flatMap(t => t.revisited.map(c => ({ a: c, b: t.number }))));
+    link("TOUCHED", ["Commit", "sha"], ["File", "path"], [...touched].flatMap(([f, shas]) => shas.map(c => ({ a: c, b: f }))));
+    return run(QUERY);
+  } finally { db.free?.(); }
+}
+
+$("ask").onsubmit = e => {
+  e.preventDefault();
+  busy(async () => {
+    const spec = $("spec").value;
+    $("out").replaceChildren();
+    status("Reading the history of the spec…");
+    const log = await api(`${repo}/commits?sha=${encodeURIComponent(branch)}&path=${encodeURIComponent(spec)}&per_page=100`);
+    const partial = log.length === 100;
+    const commits = new Map();
+    const keep = c => {
+      commits.set(c.sha, { sha: c.sha, at: new Date(c.commit.author.date).toISOString(), subject: c.commit.message.split("\n")[0] });
+      return c.sha;
+    };
+    const versions = await each(log.reverse(), async c => ({ sha: keep(c), tasks: parseTasks(await raw(c.sha, spec)) }));
+    let tasks = history(versions).filter(t => t.done);
+    // as the command does: a file counts when the task names it and the commit that ticked the task touched it
+    const ticks = [...new Set(tasks.filter(t => paths(t.text).length).map(t => t.done))].slice(-MAX_COMMITS);
+    status(`Reading ${ticks.length} commits that ticked tasks…`);
+    const inCommit = new Map((await each(ticks, async sha => [sha, (await api(`${repo}/commits/${sha}`)).files ?? []]))
+      .map(([sha, list]) => [sha, new Set(list.map(f => f.filename))]));
+    tasks = tasks.map(t => ({ ...t, files: paths(t.text).filter(f => inCommit.get(t.done)?.has(f)) })).filter(t => t.files.length);
+    const all = [...new Set(tasks.flatMap(t => t.files))];
+    const some = all.slice(0, MAX_FILES);
+    status(`Reading what changed later in ${some.length} files…`);
+    const touched = new Map(await each(some, async f => {
+      const since = tasks.filter(t => t.files.includes(f)).map(t => commits.get(t.done).at).sort()[0];
+      const list = await api(`${repo}/commits?sha=${encodeURIComponent(branch)}&path=${encodeURIComponent(f)}&since=${since}&per_page=100`);
+      return [f, list.filter(c => c.parents.length < 2).map(keep)];
+    }));
+    const rows = ask(tasks, commits, touched);
+    show(rows);
+    const stale = new Set(rows.map(r => r.task)).size;
+    const cut = [partial && "the spec's last 100 commits", all.length > some.length && `${some.length} of ${all.length} files`].filter(Boolean);
+    status((stale ? `${stale} done task${stale === 1 ? "" : "s"} to read again` : "No done task has a file that changed after it was ticked")
+      + `, of ${tasks.length} that name a file` + (cut.length ? ` (only ${cut.join(" and ")} read)` : "") + `. ${left} requests left this hour.`);
+  });
+};
+
+function link(text, path) {
+  return Object.assign(document.createElement("a"), { textContent: text, href: `https://github.com/${repo}/${path}`, target: "_blank", rel: "noopener" });
+}
+
+function show(rows) {
+  const byTask = Map.groupBy ? Map.groupBy(rows, r => r.task) : rows.reduce((m, r) => m.set(r.task, [...(m.get(r.task) ?? []), r]), new Map());
+  const order = [...byTask].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
+  $("out").replaceChildren(...order.map(([number, list]) => {
+    const box = document.createElement("article");
+    const head = document.createElement("h2");
+    head.textContent = `${number} ${list[0].title}`;
+    const ul = document.createElement("ul");
+    for (const r of list) {
+      const li = document.createElement("li");
+      const last = r.changes[0];
+      const file = document.createElement("code");
+      file.textContent = r.file;
+      li.append(file, ` changed in `, link(last.sha.slice(0, 7), `commit/${last.sha}`), ` (${last.at.slice(0, 10)}, ${last.subject})`,
+        r.changes.length > 1 ? ` and ${r.changes.length - 1} earlier` : "", "; the task was ticked in ",
+        link(r.done.slice(0, 7), `commit/${r.done}`), ` (${r.at.slice(0, 10)})`);
+      ul.append(li);
+    }
+    box.append(head, ul);
+    return box;
+  }));
+}
+
+busy(async () => {
+  await init({ module_or_path: "./vendor/relate_bg.wasm" });
+  status("Ready.");
+});
+</script>
+</body>
+</html>

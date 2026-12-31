@@ -83,5 +83,26 @@ class RevisitTests(unittest.TestCase):
             self.assertEqual([r["task"] for r in queries.stale_tasks(db)], [])
 
 
+class DeletedTasksTests(unittest.TestCase):
+    def test_a_tasks_file_deleted_and_written_again(self):
+        """Found on a public repository (j5ik2o/takt-sdd): `build` stopped at the commit without the file."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "d-repo"
+            repo.mkdir()
+            git(repo, "init", "-q", "-b", "main")
+            for n, text in enumerate((TASKS.format(a=" ", b=" "), None, TASKS.format(a="x", b=" "))):
+                if text is None:
+                    (repo / "specs/jobs/tasks.md").unlink()
+                else:
+                    write(repo, "specs/jobs/tasks.md", text)
+                git(repo, "add", "-A")
+                git(repo, "commit", "-qm", f"c{n}")
+            self.assertEqual(len(set(specs.git(repo, "log", "--format=%H").split())), 3)
+            build(repo, Path(tmp) / "graph")
+            with Relate(Path(tmp) / "graph", read_only=True) as db:
+                rows = db.read("MATCH (t:Task {key: 'jobs/1'})-[:COMPLETED_IN]->(c:Commit) RETURN c.subject AS s")
+            self.assertEqual([r["s"] for r in rows], ["c2"])
+
+
 if __name__ == "__main__":
     unittest.main()

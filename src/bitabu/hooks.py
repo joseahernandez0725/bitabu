@@ -27,7 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import coord, sync, worklog
+from . import coord, mail, sync, worklog, writer
 
 AGENTS = ("claude-code", "gemini", "codex")
 EDIT_TOOLS = "Edit|Write|MultiEdit|NotebookEdit"
@@ -137,10 +137,20 @@ def handle(event: str, payload: dict) -> dict | None:
         except Exception as exc:  # the summary is a help, never a blocker
             lines.append(f"(BitaBu could not summarise recent changes: {exc})")
         reply = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}}
+        try:
+            if mail.used(root):
+                mail.fetch(root, timeout=4)        # an answer that does not come is not waited for
+                found = mail.untold(root, session)
+                if found:
+                    reply["hookSpecificOutput"]["additionalContext"] += (
+                        "\nUnread messages from other machines. " + mail.format_messages(found, short=True))
+                    reply["systemMessage"] = f"BitaBu: {mail_note(found)}"
+        except Exception as exc:
+            reply["hookSpecificOutput"]["additionalContext"] += f"\n(BitaBu could not read the messages: {exc})"
         missing = relate_missing()
         if missing:
             reply["hookSpecificOutput"]["additionalContext"] += "\n" + missing
-            reply["systemMessage"] = missing
+            reply["systemMessage"] = " ".join(filter(None, (reply.get("systemMessage"), missing)))
         return reply
 
     rels = [r for r in (rel_path(root, f) for f in target_files(payload)) if r and not r.startswith("..")]
@@ -149,7 +159,8 @@ def handle(event: str, payload: dict) -> dict | None:
         coord.seen(root, session)
         replies = [r for r in (pre_edit(root, session, rel) for rel in rels) if r]
         # a patch over several files is stopped by the first file that stops it
-        return next((r for r in replies if "hookSpecificOutput" in r), replies[0] if replies else None)
+        reply = next((r for r in replies if "hookSpecificOutput" in r), replies[0] if replies else None)
+        return with_mail(root, session, reply)
 
     if event == "post-edit":
         if rels:
@@ -168,12 +179,43 @@ def handle(event: str, payload: dict) -> dict | None:
     return None
 
 
+def mail_note(found: list[mail.Message]) -> str:
+    senders = ", ".join(dict.fromkeys(m.sender for m in found))
+    return f"{len(found)} unread message{'' if len(found) == 1 else 's'} from {senders} (bitabu inbox)."
+
+
+def with_mail(root: Path, session: str, reply: dict | None) -> dict | None:
+    """Tell this chat, once each, of messages that arrived since: with the reason when the edit is stopped anyway, else
+    as context. A message stops no edit, and no edit waits for the network."""
+    try:
+        if not mail.used(root):
+            return reply
+        mail.fetch_later(root)
+        found = mail.untold(root, session)
+    except Exception:                               # mail never keeps the other warnings from being given
+        return reply
+    if not found:
+        return reply
+    text = "Unread messages from other machines. " + mail.format_messages(found, short=True)
+    reply = dict(reply or {})
+    reply["systemMessage"] = " ".join(filter(None, (reply.get("systemMessage") or "BitaBu:", mail_note(found))))
+    spec = dict(reply.get("hookSpecificOutput") or {"hookEventName": "PreToolUse"})
+    if "permissionDecisionReason" in spec:
+        spec["permissionDecisionReason"] += "\n\n" + text
+    else:
+        spec["additionalContext"] = text
+    reply["hookSpecificOutput"] = spec
+    return reply
+
+
 def pre_edit(root: Path, session: str, rel: str) -> dict | None:
     """Stop an edit once, with every reason at once: another chat holds the file, it is outside the task this chat
     took, or pitfalls and decisions are in force on it that this chat was not shown yet."""
     reasons, notes = [], []
     held = coord.holders(root, rel, session)
     tasks = [] if held else coord.outside_routes(root, session, rel)
+    if tasks and any(coord.covers(r, rel) for r in worklog.stage_routes(worklog.load(root), writer.machine_name())):
+        tasks = []                                 # the open stage said it would touch it
     if held or tasks:
         if coord.first_warning(root, session, rel):
             # Stop once and tell the agent why. "ask" is not enough: in auto or bypass permission
@@ -211,6 +253,9 @@ def pre_edit(root: Path, session: str, rel: str) -> dict | None:
 def for_agent(reply: dict | None, agent: str) -> dict | None:
     """Claude Code's reply in the agent's own words. Codex reads Claude Code's shape; Gemini CLI stops a tool with
     decision/reason (the reason goes to the agent) and names its own events."""
+    spec = (reply or {}).get("hookSpecificOutput") or {}
+    if agent != "claude-code" and "additionalContext" in spec and spec.get("hookEventName") == "PreToolUse":
+        reply = {k: v for k, v in reply.items() if k != "hookSpecificOutput"}   # before an edit only Claude Code reads it
     if not reply or agent != "gemini":
         return reply
     out = {k: v for k, v in reply.items() if k != "hookSpecificOutput"}

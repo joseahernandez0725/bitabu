@@ -263,7 +263,8 @@ def revisits(repo: Path, tasks_path: str) -> list[tuple[str, str]]:
     """(commit sha, task number) for every commit that changed that task's own lines in tasks.md.
 
     Editing tasks.md for other tasks is not a review of this one (found in a paired measurement)."""
-    shas = git(repo, "log", "--no-merges", "--format=%H", "--", tasks_path).split()
+    # not the commits that deleted it: a tasks.md removed and written again later has no text there
+    shas = git(repo, "log", "--no-merges", "--diff-filter=d", "--format=%H", "--", tasks_path).split()
     out: list[tuple[str, str]] = []
     for sha in shas:
         new_spans = task_spans(git(repo, "show", f"{sha}:{tasks_path}"))
